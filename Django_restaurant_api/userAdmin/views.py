@@ -14,17 +14,17 @@ from django.db import transaction, IntegrityError
 from django.core.cache import cache
 import redis
 from django.conf import settings
+import requests
 from orders.models import KITCHEN_STATUS_CHOICES, OrderBatch, Product, OrderBatchItem, Category, CheckoutSession
 from userAuths.models import InviteStaff, TelegramUser, AdminUser
 from .forms import AddProductForm, AddCategoryForm
 from .decorators import admin_required, owner_required
 from django.views.decorators.http import require_POST
-from django.utils import timezone
 
 from django.core.exceptions import PermissionDenied
 from restaurants.models import Restaurant, RestaurantDeliveryOpeningHours, RestaurantMembership
 from django.views.decorators.http import require_POST
-from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.http import JsonResponse
 from django.db.models import Count, Q
 import json
@@ -36,6 +36,15 @@ from datetime import timedelta
 import uuid
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
+
+from django.contrib.auth.decorators import login_required
+from django.views.decorators.csrf import csrf_exempt
+import hashlib
+import hmac
+from datetime import date, timedelta, datetime, time
+from django.db.models import Sum
+from django.core.paginator import Paginator
+from payments.models import LedgerEntry, Payout, AuditInvoice
 
 
 
@@ -51,7 +60,8 @@ def get_admin_restaurant(request, restaurant_id=None):
     # 1. Look up the user's active membership in the database
     membership = RestaurantMembership.objects.filter(
         user=request.user,
-        is_active=True
+        is_active=True,
+        role__in=['owner', 'manager'],  # Only owners and managers can access
     ).select_related('restaurant').first()
 
     # 2. If no membership exists, block them
@@ -141,6 +151,7 @@ def remove_manager(request, membership_id):
             return JsonResponse({"success": False, "error": "Only the owner can remove managers."}, status=403)
             
         membership.delete()
+        AdminUser.objects.filter(id=membership.user.id).delete()  # Optional: delete the user account if you want
         return JsonResponse({"success": True})
         
     except RestaurantMembership.DoesNotExist:
@@ -507,9 +518,6 @@ def toggle_product_active(request, pid, restaurant_id=None):
 
 
 
-from datetime import date, timedelta
-from django.db.models import Sum
-from django.core.paginator import Paginator
 
 
 
@@ -1082,6 +1090,50 @@ def update_operations_settings(request, restaurant_id=None):
     return JsonResponse({'error': 'Unknown business type.'}, status=400)
  
 
+
+
+
+@csrf_protect
+@require_POST
+@admin_required
+@owner_required
+def verify_bank_account(request):
+    bank_code = request.POST.get('bank_code')
+    account_number = request.POST.get('account_number')
+
+    if not bank_code or not account_number:
+        return JsonResponse({'error': 'Bank and account number are required.'}, status=400)
+
+    # Replace with your actual Squad Secret Key in settings.py
+    squad_secret_key = settings.SQUAD_SECRET_KEY 
+    url = "https://sandbox-api-d.squadco.com/payout/account/lookup"
+
+    headers = {
+        "Authorization": f"Bearer {squad_secret_key}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "bank_code": bank_code,
+        "account_number": account_number
+    }
+
+    try:
+        response = requests.post(url, json=payload, headers=headers, timeout=10)
+        data = response.json()
+        print("look up data: ", data)
+        
+        if response.status_code == 200 and data.get('success'):
+            return JsonResponse({
+                'success': True,
+                'account_name': data['data']['account_name']
+            })
+        else:
+            return JsonResponse({'error': data.get('message', 'Verification failed')}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': 'Could not connect to verification service.'}, status=500)
+
+
+
 @admin_required
 @require_POST
 @transaction.atomic
@@ -1091,21 +1143,28 @@ def update_bank_settings(request, restaurant_id=None):
     
     bank_account_name = request.POST.get('bank_account_name')
     bank_account_number = request.POST.get('bank_account_number')
+    bank_name = request.POST.get('bank_name')
+    bank_code = request.POST.get('bank_code')
 
     if not bank_account_name:
         return JsonResponse({'error': 'bank_account_name is required.'}, status=400)
     
     if not bank_account_number:
         return JsonResponse({'error': 'bank_account_number is required.'}, status=400)
+    if not bank_name:
+        return JsonResponse({'error': 'bank_name is required.'}, status=400)
+    if not bank_code:
+        return JsonResponse({'error': 'bank_code is required.'}, status=400)
     
     restaurant.bank_account_name = bank_account_name
     restaurant.bank_account_number = bank_account_number
+    restaurant.bank_name = bank_name
+    restaurant.bank_code = bank_code
     restaurant.save()
     
     return JsonResponse({'success': True})
 
 
-# userAdmin/views.py
 @admin_required
 @require_POST
 @transaction.atomic
@@ -1120,64 +1179,210 @@ def toggle_shop_status(request, restaurant_id=None):
     
     return JsonResponse({'success': True})
 
+
+
+
+@admin_required
+@owner_required
+@require_POST
+def verify_bot_token(request):
+    bot_token = request.POST.get('bot_token')
+    if not bot_token:
+        return JsonResponse({'error': 'Token is required'}, status=400)
+
+    try:
+        # Call Telegram API
+        response = requests.get(f"https://api.telegram.org/bot{bot_token}/getMe", timeout=30)
+        data = response.json()
+
+        if data.get('ok'):
+            username = data['result']['username']
+            return JsonResponse({'success': True, 'username': username})
+        else:
+            return JsonResponse({'error': 'Invalid bot token.'}, status=400)
+
+    except requests.RequestException:
+        return JsonResponse({'error': 'Failed to connect to Telegram API.'}, status=502)
+    except Exception as e:
+        return JsonResponse({'error': 'Failed to connect to Telegram API.'}, status=500)
+
+
+
+@csrf_exempt
+@admin_required
+@transaction.atomic
+@owner_required
+def settings_telegram_callback(request):
+    
+    # 1. Grab the data from the URL
+    data = request.GET.dict()
+    print("Telegram callback data: ", data)
+    received_hash = data.pop('hash', None)
+    
+    if not received_hash:
+        messages.error(request, "Authentication failed: Missing hash.")
+        return redirect('useradmin:shop-settings')
+
+    # 2. Verify Hash (EXACTLY like your manager login)
+    check_string = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
+    secret_key = hashlib.sha256(settings.TELEGRAM_BOT_TOKEN.encode()).digest()
+    calculated_hash = hmac.new(secret_key, check_string.encode(), hashlib.sha256).hexdigest()
+
+    if not hmac.compare_digest(calculated_hash, received_hash):
+        messages.error(request, "Authentication failed: Invalid signature.")
+        return redirect('useradmin:shop-settings')
+
+    # 3. Extract Data
+    telegram_id = int(data.get('id'))
+    username = data.get('username', data.get('first_name'))
+
+    # 4. Find the restaurant and save
+    restaurant = get_admin_restaurant(request)
+    if restaurant:
+
+        restaurant.owner_telegram_id = telegram_id
+        restaurant.owner_telegram_username = username
+        restaurant.save()
+        
+        # ✅ RETURN THE MESSAGE IN THE JSON RESPONSE
+        return JsonResponse({
+            'success': True, 
+            'telegram_id': telegram_id, 
+            'username': username,
+            'message': f'Telegram connected successfully as @{username}!'
+        })
+    
+    return JsonResponse({'error': 'Restaurant not found.'}, status=404)
+
+from django.views.decorators.http import require_GET
+
+@require_GET
+@admin_required
+@owner_required
+def disconnect_telegram(request):
+    
+    # Find the restaurant for the current logged-in owner
+    restaurant = get_admin_restaurant(request)
+    
+    if restaurant:
+        restaurant.owner_telegram_username = None
+        restaurant.owner_telegram_id = None
+        restaurant.save()
+
+    return JsonResponse({'success': True, 'message': 'Telegram disconnected successfully.'})
+
+
 @admin_required
 @require_POST
 @transaction.atomic
 @owner_required
 def update_bot_settings(request, restaurant_id=None):
     restaurant = get_admin_restaurant(request, restaurant_id)
-    
-    bot_username = request.POST.get('bot_username')
     bot_token = request.POST.get('bot_token')
-    owner_telegram_username = request.POST.get('owner_telegram_username')
-
-    if not bot_username:
-        return JsonResponse({'error': 'bot_username is required.'}, status=400)
-
-    if not bot_username.startswith('@') or not bot_username.endswith(('_bot', 'Bot')):
-        return JsonResponse({'error': 'bot_username must start with @ or end with _bot or Bot'}, status=400)
     
     if not bot_token:
         return JsonResponse({'error': 'bot_token is required.'}, status=400)
     
-    if not owner_telegram_username:
-        return JsonResponse({'error': 'owner_telegram_username is required.'}, status=400)
-    
-    
-    restaurant.bot_username = bot_username
-    restaurant.bot_token = bot_token
-    restaurant.owner_telegram_username = owner_telegram_username
-    restaurant.save()
-    
-    # Queue Telegram setup if needed
-    if bot_username and bot_token and owner_telegram_username:
-        # # Check if groups already exist based on service_mode
-        # has_dine_in_group = restaurant.service_mode in ['dine_in', 'both'] and restaurant.kitchen_chat_id
-        # has_delivery_group = restaurant.service_mode in ['delivery', 'both'] and restaurant.delivery_chat_id
+    if not restaurant.owner_telegram_id:
+        return JsonResponse({'error': 'Please connect your Telegram account first.'}, status=400)
+
+    # Verify token with Telegram
+    try:
+        response = requests.get(f"https://api.telegram.org/bot{bot_token}/getMe", timeout=20)
+        data = response.json()
+        if not data.get('ok'):
+            return JsonResponse({'error': 'Invalid bot token. Telegram rejected it.'}, status=400)
+        real_username = data['result']['username']
+        real_bot_id = data['result']['id']
+    except requests.RequestException:
+        return JsonResponse({'error': 'Failed to connect to Telegram API.'}, status=502)
+    except Exception:
+        return JsonResponse({'error': 'An unexpected error occurred.'}, status=500)
+
+    # ✅ Billing Logic: Only start the clock on the FIRST bot creation
+    if not restaurant.bot_created:
+        now = timezone.now()
+        restaurant.bot_created = now
+        restaurant.next_billing_date = now + timedelta(days=30) 
         
-
-        # if has_dine_in_group or has_delivery_group:
-        #     logger.info(f"⏭️ Skipping Telegram setup for {restaurant.name} — groups already exist")
-        #     print(f"⏭️ Skipping Telegram setup for {restaurant.name} — groups already exist")
-
-        # else:
-        task_data = {
-            "restaurant_id": restaurant.rid,
-            "restaurant_name": restaurant.name,
-            "bot_username": restaurant.bot_username,
-            "owner_telegram_id": restaurant.owner_telegram_username,
-            "owner_name": restaurant.first_name,
-            "service_mode": restaurant.service_mode
-        }
-        r = redis.Redis.from_url(settings.REDIS_URL)
-
-        # PUSH TO REDIS STREAMS AND Keep ONLY THE last 100 messages
-        r.xadd("telegram:setup", task_data, maxlen=100, approximate=True)
-        logger.info(f"📦 Telegram setup queued for {restaurant.name}")
+        logger.info(f"💰 Billing cycle started for {restaurant.name}. Next payment due: {restaurant.next_billing_date}")
+    
+    # Save bot details
+    restaurant.bot_username = real_username
+    restaurant.bot_token = bot_token
+    restaurant.bot_id = real_bot_id
+    restaurant.save()        
     
     return JsonResponse({'success': True})
 
 
+
+
+@admin_required
+@owner_required
+def billing_settings_view(request):
+    restaurant = get_admin_restaurant(request)
+    
+    # ✅ Find any pending or overdue invoice
+    active_invoice = AuditInvoice.objects.filter(
+        restaurant=restaurant,
+        status__in=['pending', 'overdue']
+    ).order_by('-created_at').first()
+
+    # Determine the UI state based on the invoice found
+    invoice_state = 'none'
+    if active_invoice:
+        invoice_state = active_invoice.status
+
+    context = {
+        'restaurant': restaurant,
+        'active_invoice': active_invoice,
+        'invoice_state': invoice_state,
+        'has_bot': bool(restaurant.bot_id),
+    }
+    print("invoice data: ", context)
+    
+    return render(request, 'useradmin/billing.html', context)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def queue_telegram_setup(restaurant, dine_id, delivery_id):
+    """Helper function to push the setup task to Redis"""
+    task_data = {
+        "restaurant_id": restaurant.rid,
+        "restaurant_name": restaurant.name,
+        "bot_username": restaurant.bot_username,
+        "bot_id": restaurant.bot_id,
+        "owner_telegram_id": restaurant.owner_telegram_id,
+        "owner_name": restaurant.first_name,
+        "service_mode": restaurant.service_mode,
+        "dine_in_group_id": dine_id,
+        "delivery_group_id": delivery_id,
+    }
+    print("task data: ",  task_data)
+    
+    # Redis XADD values must be str/bytes/int/float — never None
+    task_data = {k: "" if v is None else str(v) for k, v in task_data.items()}
+
+    try:
+        r = redis.Redis.from_url(settings.REDIS_URL)
+        r.xadd("telegram:setup", task_data, maxlen=100, approximate=True)
+        logger.info(f"📦 Telegram setup queued for {restaurant.name}")
+    except Exception as e:
+        logger.error(f"Failed to queue Telegram setup for {restaurant.name}: {e}")
+        raise  # Re-raise so the view knows it failed!
 
 class MetaOauthHandshakeView(APIView):
 

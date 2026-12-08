@@ -606,8 +606,8 @@ class OrderBatchListCreateAPIView(APIView):
                 return Response({'success': False, 'message': 'Invalid parameters'}, status=400)
         
         # Fast fail - restaurant accepting orders?
-        if not restaurant.is_accepting_orders or not restaurant.is_bot_active:
-            return Response({"message": "Restaurant is not accepting orders at the moment"}, status=status.HTTP_400_BAD_REQUEST)
+        if not restaurant.is_accepting_orders:
+            return Response({"message": f"{restaurant.name} is not accepting orders at the moment"}, status=status.HTTP_400_BAD_REQUEST)
 
         delivery_fee = None
 

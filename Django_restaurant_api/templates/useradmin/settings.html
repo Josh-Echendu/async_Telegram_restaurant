@@ -425,62 +425,43 @@
 
         <!-- ==================== SECTION 4: BANK DETAILS ==================== -->
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-
-            <div class="px-5 sm:px-6 py-4 border-b border-gray-100 flex items-center gap-3">
-                <span class="w-9 h-9 rounded-xl bg-purple-50 flex items-center justify-center">
-                    <i class="fas fa-university text-purple-600 text-sm"></i>
-                </span>
-                <div>
-                    <h3 class="text-sm font-bold text-gray-900">Bank Details</h3>
-                    <p class="text-xs text-gray-500">For settlements and payouts</p>
+            <div class="px-5 sm:px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="w-9 h-9 rounded-xl bg-purple-50 flex items-center justify-center">
+                        <i class="fas fa-university text-purple-600 text-sm"></i>
+                    </span>
+                    <div>
+                        <h3 class="text-sm font-bold text-gray-900">Bank Account Setup</h3>
+                        <p class="text-xs text-gray-500">For settlements and payouts</p>
+                    </div>
                 </div>
+                <button type="button" @click="openBankModal()" 
+                    class="text-xs sm:text-sm px-4 py-2 bg-gray-900 text-white font-medium rounded-lg hover:bg-gray-800 transition-colors flex items-center gap-2">
+                    <span x-text="form.bank_account_number ? 'Update Bank Account' : 'Add Bank Account'"></span>
+                    <i class="fas fa-plus"></i>
+                </button>
             </div>
 
+            <!-- Display Current Bank Details -->
             <div class="p-5 sm:p-6">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                    <div>
-                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Account Name</label>
-                        <input 
-                            type="text" 
-                            name="bank_account_name" 
-                            x-model="form.bank_account_name"
-                            value="{{ restaurant.bank_account_name|default:'' }}"
-                            class="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 outline-none transition-all"
-                            placeholder="Mama Put Enterprises"
-                        >
+                <template x-if="form.bank_account_number">
+                    <div class="flex items-center gap-4 p-4 border border-gray-200 rounded-xl bg-gray-50">
+                        <div class="w-12 h-12 rounded-full bg-indigo-100 flex items-center justify-center">
+                            <i class="fas fa-check text-indigo-600"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-bold text-gray-900" x-text="form.bank_account_name"></p>
+                            <p class="text-xs text-gray-500">
+                                <span x-text="form.bank_name || 'Bank'"></span> • <span x-text="form.bank_account_number"></span>
+                            </p>
+                        </div>
                     </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Account Number</label>
-                        <input 
-                            type="text" 
-                            name="bank_account_number" 
-                            x-model="form.bank_account_number"
-                            value="{{ restaurant.bank_account_number|default:'' }}"
-                            class="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 outline-none transition-all"
-                            placeholder="0123456789"
-                        >
+                </template>
+                <template x-if="!form.bank_account_number">
+                    <div class="text-center py-6 text-sm text-gray-500">
+                        No bank account added yet.
                     </div>
-                </div>
-
-                <div class="mt-5 flex items-center gap-4">
-                    <button type="button" @click="saveSection('bank')" 
-                        :disabled="saving === 'bank'"
-                        class="text-xs sm:text-sm px-5 py-2.5 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50">
-                        <span x-show="saving !== 'bank'">Save Changes</span>
-                        <span x-show="saving === 'bank'" class="flex items-center gap-2">
-                            <i class="fas fa-spinner fa-pulse"></i> Saving...
-                        </span>
-                    </button>
-                    
-                    <!-- Inline notification for Bank -->
-                    <div x-show="sectionNotification.show && sectionNotification.section === 'bank'" 
-                        x-cloak
-                        class="flex items-center gap-2 text-sm"
-                        :class="sectionNotification.type === 'success' ? 'text-emerald-600' : 'text-red-600'">
-                        <i :class="sectionNotification.type === 'success' ? 'fas fa-check-circle' : 'fas fa-exclamation-circle'"></i>
-                        <span x-text="sectionNotification.message"></span>
-                    </div>
-                </div>
+                </template>
             </div>
         </div>
 
@@ -496,55 +477,71 @@
                 </div>
             </div>
             <div class="p-5 sm:p-6 space-y-6">
-                
-                <!-- Telegram Sub-section -->
-                <div class="border border-gray-100 rounded-xl p-4 sm:p-5">
-                    <div class="flex items-center gap-2 mb-4">
-                        <i class="fab fa-telegram-plane text-sky-500 text-lg"></i>
-                        <h4 class="text-sm font-bold text-gray-900">Telegram Bot</h4>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-xs font-semibold text-gray-700 mb-1.5">Bot Username</label>
-                            <input 
-                                type="text" 
-                                name="bot_username" 
-                                x-model="form.bot_username"
-                                value="{{ restaurant.bot_username|default:'' }}"
-                                class="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 outline-none transition-all"
-                                placeholder="@mamaput_bot"
-                            >
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    
+                    <!-- ✅ 1. Owner Telegram Connect Widget (Moved to the top) -->
+                    <div class="sm:col-span-2 mb-2">
+                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Owner Telegram Account</label>
+                        
+                        <!-- Green Box (Alpine controlled) -->
+                        <div x-show="form.owner_telegram_username" x-cloak class="flex flex-col gap-2 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl mb-3">
+                            <div class="flex items-center gap-2">
+                                <i class="fas fa-check-circle text-emerald-600"></i>
+                                <span class="text-sm font-semibold text-emerald-800" x-text="'Connected as @' + form.owner_telegram_username"></span>
+                            </div>
+                            <button type="button" @click="disconnectTelegram()" class="text-xs text-red-600 hover:text-red-800 font-semibold underline w-fit">
+                                Disconnect Account
+                            </button>
                         </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-gray-700 mb-1.5">Bot Token</label>
+
+                        <!-- Telegram Widget Container (Alpine controlled) -->
+                        <div x-show="!form.owner_telegram_username" id="telegram-widget-container" class="flex justify-start mt-2"></div>
+                        
+                        <p class="text-[10px] text-gray-400 mt-1">Connect your Telegram account so we can add you to the order groups.</p>
+                    </div>
+
+                    <!-- ✅ 2. Bot Token Field with Verify Button -->
+                    <div class="sm:col-span-2 border-t border-gray-100 pt-4">
+                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Bot Token</label>
+                        <div class="flex items-center gap-2">
                             <input 
                                 type="password" 
                                 name="bot_token" 
                                 x-model="form.bot_token"
+                                @input="botError = ''; form.bot_username = ''"
                                 value="{{ restaurant.bot_token|default:'' }}"
                                 class="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 outline-none transition-all"
-                                placeholder="••••••••••••••••"
+                                placeholder="Paste your bot token here"
                             >
+                            <button type="button" @click="verifyBotToken()" 
+                                :disabled="botVerifying || !form.bot_token"
+                                class="px-4 py-2.5 bg-sky-600 text-white font-medium text-xs rounded-xl hover:bg-sky-700 transition-colors disabled:opacity-50 whitespace-nowrap">
+                                <span x-show="!botVerifying">Verify</span>
+                                <span x-show="botVerifying" class="flex items-center gap-1">
+                                    <i class="fas fa-spinner fa-pulse"></i>
+                                </span>
+                            </button>
                         </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-gray-700 mb-1.5">Owner Telegram Username</label>
-                            <input 
-                                type="text" 
-                                name="owner_telegram_username" 
-                                x-model="form.owner_telegram_username"
-                                value="{{ restaurant.owner_telegram_username|default:'' }}"
-                                class="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 outline-none transition-all"
-                                placeholder="@restaurant_owner"
-                            >
-                            <p class="text-[10px] text-gray-400 mt-1">The Telegram username of the restaurant owner (will be added as admin)</p>
+                        <!-- Error Message -->
+                        <p x-show="botError" x-cloak class="text-[11px] text-red-500 mt-1 font-semibold" x-text="botError"></p>
+                    </div>
+
+                    <!-- ✅ 3. Verified Bot Username Display -->
+                    <div class="sm:col-span-2" x-show="form.bot_username" x-cloak>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Verified Bot Username</label>
+                        <div class="flex items-center gap-2 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl">
+                            <i class="fas fa-check-circle text-emerald-600"></i>
+                            <span class="text-sm font-semibold text-emerald-800" x-text="'@' + form.bot_username"></span>
                         </div>
                     </div>
+
                 </div>
 
                 <!-- ✅ SAVE BUTTON - NOW BETWEEN TELEGRAM AND WHATSAPP -->
                 <div class="mt-5 flex items-center gap-4">
                     <button type="button" @click="saveSection('bot')" 
-                        :disabled="saving === 'bot'"
+                        :disabled="saving === 'bot' || !form.bot_username || !form.owner_telegram_id"
                         class="text-xs sm:text-sm px-5 py-2.5 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50">
                         <span x-show="saving !== 'bot'">Save Telegram Settings</span>
                         <span x-show="saving === 'bot'" class="flex items-center gap-2">
@@ -629,6 +626,60 @@
             </div>
         </div>
 
+        <!-- ==================== BANK MODAL ==================== -->
+        <div x-show="showBankModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
+            <div class="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl" @click.away="closeBankModal()">
+                <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center">
+                    <h3 class="text-lg font-bold text-gray-900">Add Bank Account</h3>
+                    <button @click="closeBankModal()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="p-6 space-y-4">
+                    <p class="text-xs text-gray-500">Add your bank account for payouts and withdrawals.</p>
+                    
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Bank Name <span class="text-red-500">*</span></label>
+                        <select x-model="selectedBank" class="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-200 outline-none bg-white">
+                            <option value="">Select Bank</option>
+                            <template x-for="bank in banksList" :key="bank.nip_code">
+                                <option :value="bank.nip_code" x-text="bank.name"></option>
+                            </template>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Account Number <span class="text-red-500">*</span></label>
+                        <div class="flex gap-2">
+                            <input type="text" x-model="accountNumber" maxlength="10" @input="verifiedAccountName = ''; verifyError = ''"
+                                class="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-200 outline-none"
+                                placeholder="Enter 10-digit account number">
+                            <button type="button" @click="verifyBank()" :disabled="isVerifying || !selectedBank || accountNumber.length < 10"
+                                class="px-4 py-2.5 bg-emerald-500 text-white font-medium text-sm rounded-xl hover:bg-emerald-600 disabled:opacity-50 whitespace-nowrap">
+                                <span x-show="!isVerifying">Verify</span>
+                                <span x-show="isVerifying"><i class="fas fa-spinner fa-pulse"></i></span>
+                            </button>
+                        </div>
+                        <p x-show="verifyError" x-cloak class="text-xs text-red-500 mt-1" x-text="verifyError"></p>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">Account Holder Name</label>
+                        <input type="text" x-model="verifiedAccountName" readonly
+                            class="w-full px-4 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 text-gray-700 outline-none cursor-not-allowed font-medium"
+                            placeholder="Verify account to see name">
+                    </div>
+                </div>
+                
+                <div class="px-6 py-4 border-t border-gray-100 flex justify-end gap-3 bg-gray-50">
+                    <button type="button" @click="closeBankModal()" class="px-5 py-2.5 text-sm font-medium text-gray-600 bg-white border border-gray-300 rounded-xl hover:bg-gray-50">Cancel</button>
+                    <button type="button" @click="saveBankDetails()" :disabled="!verifiedAccountName || saving === 'bank'"
+                        class="px-5 py-2.5 text-sm font-medium text-white bg-emerald-500 rounded-xl hover:bg-emerald-600 disabled:opacity-50 flex items-center gap-2">
+                        <span x-show="saving !== 'bank'">Add Bank Account</span>
+                        <span x-show="saving === 'bank'"><i class="fas fa-spinner fa-pulse"></i> Saving...</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
     </form>
 </div>
 
@@ -706,10 +757,36 @@
             },
 
             validateBot() {
-                if (!this.form.bot_username) return 'Bot username is required.';
+                if (!this.form.owner_telegram_id) return 'Please connect your Telegram account first.';
                 if (!this.form.bot_token) return 'Bot token is required.';
-                if (!this.form.owner_telegram_username) return 'Owner Telegram username is required.';
+                if (!this.form.bot_username) return 'Please verify your bot token first.';
                 return null;
+            },
+
+            async verifyBotToken() {
+                this.botVerifying = true;
+                this.botError = '';
+                this.form.bot_username = ''; // Reset previous verification
+
+                try {
+                    const formData = new FormData();
+                    formData.append('bot_token', this.form.bot_token);
+
+                    const res = await axios.post('{% url "useradmin:verify-bot-token" %}', formData, {
+                        headers: { 'X-CSRFToken': getCSRFToken() }
+                    });
+
+                    if (res.data.success) {
+                        this.form.bot_username = res.data.username; // Success! Save the username
+
+                    } else {
+                        this.botError = res.data.error || 'Invalid bot token.';
+                    }
+                } catch (err) {
+                    this.botError = err.response?.data?.error || 'Failed to connect. Check token.';
+                } finally {
+                    this.botVerifying = false;
+                }
             },
             form: {
                 first_name: '{{ restaurant.first_name|default:"" }}',
@@ -725,11 +802,18 @@
                 delivery_fee: '{{ restaurant.delivery_fee|default:"0" }}',
                 max_tables: '{{ restaurant.max_tables|default:"10" }}',
                 vendor_type: '{{ restaurant.vendor_type|default:"" }}',
+
                 bank_account_name: '{{ restaurant.bank_account_name|default:"" }}',
                 bank_account_number: '{{ restaurant.bank_account_number|default:"" }}',
+                bank_name: '{{ restaurant.bank_name|default:"" }}',      // ✅ ADD
+                bank_code: '{{ restaurant.bank_code|default:"" }}',      // ✅ ADD
+
                 bot_username: '{{ restaurant.bot_username|default:"" }}',
                 bot_token: '{{ restaurant.bot_token|default:"" }}',
+
                 owner_telegram_username: '{{ restaurant.owner_telegram_username|default:"" }}',
+                owner_telegram_id: '{{ restaurant.owner_telegram_id|default:"" }}',
+
                 whatsapp_business_phone: '{{ restaurant.whatsapp_business_phone|default:"" }}',
                 whatsapp_business_account_id: '{{ restaurant.whatsapp_business_account_id|default:"" }}',
                 whatsapp_phone_number_id: '{{ restaurant.whatsapp_phone_number_id|default:"" }}',
@@ -738,7 +822,80 @@
             },
             saving: null,
             sectionNotification: { show: false, message: '', type: 'success', section: '' },
+            botVerifying: false,
+            botError: '',
 
+            // Bank State
+            banksList: [
+                { "name": "Access Bank", "nip_code": "000014" },
+                { "name": "Zenith Bank", "nip_code": "000015" },
+                { "name": "GTBank", "nip_code": "000013" },
+                { "name": "UBA", "nip_code": "000004" },
+                { "name": "First Bank of Nigeria", "nip_code": "000016" },
+                { "name": "Moniepoint MFB", "nip_code": "090405" },
+                { "name": "OPay", "nip_code": "100004" },
+                { "name": "PalmPay", "nip_code": "100033" },
+                { "name": "Kuda MFB", "nip_code": "090267" },
+                { "name": "Nombank MFB (Nomba)", "nip_code": "090645" },
+                { "name": "Fidelity Bank", "nip_code": "000007" },
+                { "name": "FCMB", "nip_code": "000003" },
+                { "name": "Sterling Bank", "nip_code": "000001" },
+                { "name": "Union Bank", "nip_code": "000018" },
+                { "name": "Polaris Bank", "nip_code": "000008" },
+                { "name": "Providus Bank", "nip_code": "000023" },
+                { "name": "Stanbic IBTC Bank", "nip_code": "000012" },
+                { "name": "Ecobank Nigeria", "nip_code": "000010" },
+                { "name": "Wema Bank", "nip_code": "000017" },
+                { "name": "Keystone Bank", "nip_code": "000002" },
+                { "name": "Jaiz Bank", "nip_code": "000006" },
+                { "name": "Titan Trust Bank", "nip_code": "000025" },
+                { "name": "Globus Bank", "nip_code": "000027" },
+                { "name": "VFD MFB (VBank)", "nip_code": "090110" },
+                { "name": "FairMoney MFB", "nip_code": "090551" }
+            ],
+            showBankModal: false,
+            selectedBank: '',
+            accountNumber: '',
+            verifiedAccountName: '',
+            isVerifying: false,
+            verifyError: '',
+
+
+            async disconnectTelegram() {
+                try {
+                    // 1. Hit the backend via AJAX
+                    const res = await axios.get('{% url "useradmin:disconnect-telegram" %}', {
+                        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                    });
+
+                    if (res.data.success) {
+                        // 2. Clear Alpine state (instantly hides the green box and shows the widget container)
+                        this.form.owner_telegram_username = '';
+                        this.form.owner_telegram_id = '';
+
+                        // 3. Reload the Telegram widget so they can connect a new account
+                        const container = document.getElementById('telegram-widget-container');
+                        if (container) {
+                            container.innerHTML = '';
+                            
+                            const script = document.createElement('script');
+                            script.async = true;
+                            script.src = "https://telegram.org/js/telegram-widget.js?22";
+                            script.setAttribute('data-telegram-login', 'vibeflow_automation_bot'); 
+                            script.setAttribute('data-size', 'large');
+                            script.setAttribute('data-onauth', 'onTelegramAuth(user)'); // Make sure this is onauth!
+                            script.setAttribute('data-request-access', 'write');
+                            
+                            container.appendChild(script);
+                        }
+
+                        // 4. Show the message from the backend
+                        this.showNotification(res.data.message, 'success', 'bot');
+                    }
+                } catch (err) {
+                    this.showNotification('Failed to disconnect Telegram.', 'error', 'bot');
+                }
+            },
 
             showNotification(message, type = 'success', section = 'account') {
                 // Show inline notification for specific section
@@ -754,6 +911,74 @@
                 this._notificationTimeout = setTimeout(() => {
                     this.sectionNotification.show = false;
                 }, 4000);
+            },
+
+            openBankModal() {
+                this.selectedBank = this.form.bank_code || '';
+                this.accountNumber = this.form.bank_account_number || '';
+                this.verifiedAccountName = this.form.bank_account_name || '';
+                this.verifyError = '';
+                this.showBankModal = true;
+            },
+            
+            closeBankModal() {
+                this.showBankModal = false;
+            },
+
+            async verifyBank() {
+                this.isVerifying = true;
+                this.verifyError = '';
+                this.verifiedAccountName = '';
+
+                try {
+                    const formData = new FormData();
+                    formData.append('bank_code', this.selectedBank);
+                    formData.append('account_number', this.accountNumber);
+
+                    const res = await axios.post('{% url "useradmin:verify-bank-account" %}', formData, {
+                        headers: { 'X-CSRFToken': getCSRFToken() }
+                    });
+
+                    if (res.data.success) {
+                        this.verifiedAccountName = res.data.account_name;
+                    } else {
+                        this.verifyError = res.data.error || 'Verification failed.';
+                    }
+                } catch (err) {
+                    this.verifyError = err.response?.data?.error || 'Failed to verify. Check connection.';
+                } finally {
+                    this.isVerifying = false;
+                }
+            },
+
+            async saveBankDetails() {
+                this.saving = 'bank';
+                const bank = this.banksList.find(b => b.nip_code === this.selectedBank);
+
+                try {
+                    const formData = new FormData();
+                    formData.append('bank_account_name', this.verifiedAccountName);
+                    formData.append('bank_account_number', this.accountNumber);
+                    formData.append('bank_name', bank ? bank.name : '');
+                    formData.append('bank_code', this.selectedBank);
+
+                    await axios.post('{% url "useradmin:update-bank-settings" %}', formData, {
+                        headers: { 'X-CSRFToken': getCSRFToken() }
+                    });
+
+                    // Update UI instantly
+                    this.form.bank_account_name = this.verifiedAccountName;
+                    this.form.bank_account_number = this.accountNumber;
+                    this.form.bank_name = bank ? bank.name : '';
+                    this.form.bank_code = this.selectedBank;
+
+                    this.showNotification('Bank account verified and saved!', 'success', 'bank');
+                    this.showBankModal = false;
+                } catch (error) {
+                    this.showNotification('Failed to save bank details.', 'error', 'bank');
+                } finally {
+                    this.saving = null;
+                }
             },
 
             async saveSection(section) {
@@ -812,11 +1037,7 @@
                         url = '{% url "useradmin:update-bank-settings" %}';
                         
                     } else if (section === 'bot') {
-                        formData.append('bot_username', this.form.bot_username);
                         formData.append('bot_token', this.form.bot_token);
-                        formData.append('owner_telegram_username', this.form.owner_telegram_username);
-                        formData.append('whatsapp_business_phone', this.form.whatsapp_business_phone);
-                        formData.append('is_whatsapp_active', this.form.is_whatsapp_active);
                         url = '{% url "useradmin:update-bot-settings" %}';
                     }
 
@@ -862,6 +1083,63 @@
                 }
             },
         }));
+    });
+</script>
+
+<!-- TELEGRAM WIDGET SCRIPT -->
+<script>
+    // 1. This function runs when Telegram successfully authenticates
+    function onTelegramAuth(user) {
+        const params = new URLSearchParams(user).toString();
+        
+        // 2. Send the data to your backend via AJAX instead of redirecting
+        fetch(`{% url "useradmin:settings-telegram-callback" %}?${params}`, {
+            method: 'GET',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                
+                // 3. Update Alpine UI instantly without reloading!
+                const alpineEl = document.querySelector('[x-data="shopSettings"]');
+                const alpineData = Alpine.$data(alpineEl);
+                
+                alpineData.form.owner_telegram_username = data.username;
+                alpineData.form.owner_telegram_id = data.telegram_id;
+                
+                // Hide the Telegram button since they are now connected
+                const container = document.getElementById('telegram-widget-container');
+                if (container) container.innerHTML = ''; 
+                
+                // 3. ✅ SHOW THE MESSAGE FROM THE BACKEND
+                alpineData.showNotification(data.message, 'success', 'bot');
+
+            } else {
+                alert('Failed to connect: ' + data.error);
+            }
+        })
+        .catch(err => {
+            console.error(err);
+            alert('An error occurred while connecting to Telegram.');
+        });
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        const container = document.getElementById('telegram-widget-container');
+        
+        if (container) {
+            const script = document.createElement('script');
+            script.async = true;
+            script.src = "https://telegram.org/js/telegram-widget.js?22";
+            script.setAttribute('data-telegram-login', 'vibeflow_automation_bot'); 
+            script.setAttribute('data-size', 'large');
+            // ✅ CHANGE THIS: Use data-onauth instead of data-auth-url
+            script.setAttribute('data-onauth', 'onTelegramAuth(user)'); 
+            script.setAttribute('data-request-access', 'write');
+            
+            container.appendChild(script);
+        }
     });
 </script>
 

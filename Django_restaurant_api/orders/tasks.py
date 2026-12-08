@@ -194,7 +194,8 @@ def send_to_kitchen_for_celery(order, TOKEN):
     total = sum(item.price * item.quantity for item in items)
     
     service_mode = order.checkout_session.service_mode.lower() if order.checkout_session.service_mode else None
-    
+    business_type = order.restaurant.business_type.lower() if order.restaurant.business_type else None
+
     # Start building the message
     kitchen_text = (
         f"🔥 NEW ORDER RECEIVED\n\n"
@@ -232,7 +233,7 @@ def send_to_kitchen_for_celery(order, TOKEN):
     # Define chat IDs for different service modes
     chat_ids = {
         "dine_in": order.restaurant.kitchen_chat_id,
-        "delivery": order.restaurant.delivery_chat_id
+        "delivery": order.restaurant.delivery_chat_id if business_type == "restaurant" else order.restaurant.owner_telegram_id,
     }
 
     chat_id = chat_ids.get(service_mode)

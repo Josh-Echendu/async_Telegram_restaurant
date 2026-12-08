@@ -8,29 +8,44 @@ from decimal import Decimal, ROUND_DOWN
 from .models import LedgerEntry
 import requests
 import time
+from datetime import datetime, timedelta
 
 
 redis_client = redis.Redis.from_url(settings.REDIS_URL)
 
 
 def create_ledger_entry(session, payment_method):
-    
-    # Determine the gross amount based on how it was paid
     gross = Decimal(str(session.amount_received or session.expected_amount))
-    
     if gross <= 0:
         return
 
-    fee = (gross * Decimal('0.01')).quantize(Decimal('0.01'), rounding=ROUND_DOWN)
-    net = gross - fee
+    restaurant = session.restaurant
+    business_type = (restaurant.business_type or "").lower()
     
-    # Determine status based on payment method
+    fee = Decimal('0.00')
+    
+    if business_type == 'vendor':
+        
+        # 👇 Use bot_created, fallback to created_at if bot_created is somehow null
+        trial_start = restaurant.bot_created or restaurant.created_at
+        
+        if trial_start:
+            days_active = (timezone.now().date() - trial_start.date()).days
+
+            # If they are past the 30-day trial, charge the 1%
+            if days_active >= 30:
+                fee = (gross * Decimal('0.01')).quantize(Decimal('0.01'), rounding=ROUND_DOWN)
+    else:
+        # Restaurants always pay 1%
+        fee = (gross * Decimal('0.01')).quantize(Decimal('0.01'), rounding=ROUND_DOWN)
+
+    net = gross - fee
     status = 'pending_payout' if payment_method == 'transfer' else 'pending_invoice'
 
     LedgerEntry.objects.get_or_create(
         checkout_session=session,
         defaults={
-            'restaurant': session.restaurant,
+            'restaurant': restaurant,
             'payment_method': payment_method,
             'gross_amount': gross,
             'platform_fee': fee,
@@ -197,10 +212,24 @@ def process_invoice_payment_status(invoice, squad_status, amount_received=None, 
         
         # Unlock the Restaurant
         restaurant = invoice.restaurant
-        restaurant.is_bot_active = True
-        restaurant.is_whatsapp_active = True # 👈 Correct field name
-        restaurant.save(update_fields=['is_bot_active', 'is_whatsapp_active'])
-        
+        restaurant.is_accepting_orders = True
+
+        # 👇 FIXED BILLING LOGIC HERE
+        if restaurant.business_type == 'vendor':
+            now = timezone.now()
+            
+            # If they pay BEFORE the due date, extend from the old due date
+            if restaurant.next_billing_date and restaurant.next_billing_date > now:
+                restaurant.next_billing_date = restaurant.next_billing_date + timedelta(days=30)
+            else:
+                # If they pay LATE, extend from today
+                restaurant.next_billing_date = now + timedelta(days=30)
+            
+        restaurant.save(update_fields=[
+            'next_billing_date',
+            'is_accepting_orders'
+        ])
+
         print(f"✅ Invoice {invoice.invoice_id} marked as PAID.")
         
         # Optional: Trigger Telegram Notification
@@ -322,7 +351,7 @@ def check_squad_transaction_status(transaction_reference, max_retries=3):
 
 
 def push_disbursement_to_telegram_stream(restaurant, transfer_total, platform_fee, net_payout):
-    owner_telegram_username = restaurant.owner_telegram_username
+    owner_telegram_username = restaurant.owner_telegram_id or restaurant.owner_telegram_username
 
     if not owner_telegram_username:
         return 
@@ -358,13 +387,11 @@ def push_disbursement_to_telegram_stream(restaurant, transfer_total, platform_fe
 
 def push_invoice_reminder_to_telegram_stream(invoice, message_type, reminder_day, days_remaining):
     restaurant = invoice.restaurant
-    owner_telegram_username = restaurant.owner_telegram_username
+    owner_telegram_id = restaurant.owner_telegram_id
+    business_type = restaurant.business_type
 
-    if not owner_telegram_username:
+    if not owner_telegram_id:
         return 
-
-    if not owner_telegram_username.startswith('@'):
-        owner_telegram_username = f"@{owner_telegram_username}"
 
     payload = {
         "event_type": "INVOICE_REMINDER",
@@ -372,21 +399,21 @@ def push_invoice_reminder_to_telegram_stream(invoice, message_type, reminder_day
         "reminder_day": reminder_day,
         "days_remaining": max(0, days_remaining), # Prevent negative numbers
         
-        "restaurant_id": restaurant.id,
+        "restaurant_id": restaurant.rid,
         "restaurant_name": restaurant.name,
-        "owner_telegram_username": owner_telegram_username,
+        "owner_telegram_id": owner_telegram_id,
         
         "month": invoice.month.strftime("%B %Y"),
         "amount_due": f"{invoice.total_amount_due:,.2f}",
         "due_date": invoice.due_date.strftime("%d %b %Y"),
-        "business_type": restaurant.business_type,
+        "business_type": business_type,
         "invoice_id": invoice.invoice_id
     }
 
     redis_client.xadd(
         "telegram:invoice_reminders", # 👈 NEW ISOLATED STREAM
         {"data": json.dumps(payload)},
-        maxlen=2000 
+        maxlen=200
     )
 
 

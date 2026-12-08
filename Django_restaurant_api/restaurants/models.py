@@ -83,13 +83,32 @@ class Restaurant(models.Model):
     longitude = models.FloatField(null=True, blank=True)
     max_delivery_radius_km = models.FloatField(blank=True, null=True)
     lga = models.CharField(max_length=100, null=True, blank=True)
-    bank_account_number = models.CharField(max_length=100, blank=True, null=True)
     phone_number = models.CharField(max_length=100, blank=True, null=True)
+    
     bank_account_name = models.CharField(max_length=100, blank=True, null=True)
+    bank_account_number = models.CharField(max_length=100, blank=True, null=True)
+
+    # ✅ ADD THESE TWO:
+    bank_name = models.CharField(max_length=100, blank=True, null=True)
+    bank_code = models.CharField(max_length=10, blank=True, null=True)
 
     # ========== TELEGRAM BOT FIELDS ==========
     bot_username = models.CharField(max_length=100, blank=True, null=True)
-    owner_telegram_username = models.CharField(max_length=100, blank=True, null=True)
+    bot_id = models.BigIntegerField(blank=True, null=True) # ✅ ADD THIS
+
+    # ✅ ADD THIS: Used by the bot to add them to groups
+    owner_telegram_username = models.CharField(max_length=100, blank=True, null=True)    
+    owner_telegram_id = models.BigIntegerField(blank=True, null=True)
+    
+    # 👇 ADD THIS FIELD
+
+
+    # ✅ NEW BILLING FIELDS
+    bot_created = models.DateTimeField(null=True, blank=True, 
+        help_text="When the billing cycle started, The exact date and time the Telegram bot was successfully connected."
+    )
+    next_billing_date = models.DateTimeField(null=True, blank=True, help_text="When the next payment is due")
+
     bot_token = EncryptedCharField(max_length=255, null=True)
     is_bot_active = models.BooleanField(default=True, db_index=True)
     webhook_secret_token = models.CharField(max_length=255, default=uuid.uuid4, null=True, blank=True,
@@ -412,11 +431,6 @@ class RestaurantDeliveryOpeningHours(models.Model):
         ]
 
     def clean(self):
-
-        # Hotels can't set delivery hours
-        if self.restaurant.business_type == 'hotel':
-            raise ValidationError("Hotels cannot have delivery hours.")
-        
         # Dine-in only restaurants can't set delivery hours
         if self.restaurant.business_type == 'restaurant' and self.restaurant.service_mode == 'dine_in':
             raise ValidationError("This restaurant is dine-in only.")
@@ -456,7 +470,7 @@ class RestaurantMembership(models.Model):
     # TelegramUser (Bot) - Nullable for staff
     customer_user = models.ForeignKey(TelegramUser, on_delete=models.CASCADE, related_name='customer_memberships', null=True, blank=True)
         
-    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name='memberships') # Renamed from 'restaurants' to 'memberships' for clarity
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name='res_memberships') # Renamed from 'restaurants' to 'memberships' for clarity
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='owner')
 
     is_active = models.BooleanField(default=True)

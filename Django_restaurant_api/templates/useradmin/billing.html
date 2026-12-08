@@ -1,0 +1,224 @@
+{% extends 'useradmin/base.html' %}
+{% load static %}
+{% load humanize %}
+
+{% block content %}
+
+<script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+<script src="{% static 'js/squad-payment.js' %}"></script>
+
+<div x-data="{
+    async startSubscriptionPayment(invoiceId) {
+        if (!invoiceId || invoiceId === 'None') {
+            alert('No active invoice ID found. Please contact support.');
+            return;
+        }
+
+        const restaurantId = '{{ restaurant.rid }}';
+
+        try {
+            await this.$store.payment.startInvoice(invoiceId, restaurantId, 'dashboard', {
+                onReceiptClick: (url) => {
+                    if (url) window.location.href = url;
+                    else window.location.reload();
+                },
+                onClose: () => {
+                    console.log('User closed the payment modal');
+                }
+            });
+        } catch (error) {
+            console.error('Payment error:', error);
+            alert('Failed to start payment. Please refresh and try again.');
+        }
+    }
+}" class="min-h-screen bg-[#0f0f11] text-white py-8 px-4 sm:px-6 lg:px-8">
+
+    {% csrf_token %}
+    <div class="max-w-3xl mx-auto space-y-6">
+
+        <!-- Page Header -->
+        <div>
+            <h1 class="text-2xl font-bold text-white tracking-tight">Billing & Invoices</h1>
+            <p class="text-sm text-gray-400 mt-1">Manage your invoices and payment details.</p>
+        </div>
+
+        <!-- ==================== CURRENT INVOICE CARD ==================== -->
+        <div class="bg-[#161618] rounded-2xl border border-gray-800 overflow-hidden">
+            
+            <!-- Header -->
+            <div class="px-6 py-4 border-b border-gray-800 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="w-10 h-10 rounded-xl bg-gray-800 flex items-center justify-center">
+                        {% if restaurant.business_type == 'vendor' %}
+                            <i class="fas fa-crown text-yellow-500 text-lg"></i>
+                        {% else %}
+                            <i class="fas fa-file-invoice-dollar text-indigo-400 text-lg"></i>
+                        {% endif %}
+                    </span>
+                    <div>
+                        <h3 class="text-base font-bold text-white">
+                            {% if restaurant.business_type == 'vendor' %}Subscription Plan{% else %}Audit Invoice{% endif %}
+                        </h3>
+                        <p class="text-xs text-gray-400">
+                            {% if restaurant.business_type == 'vendor' %}Your active 30-day subscription{% else %}Your platform fees for last month{% endif %}
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Dynamic Status Badge -->
+                {% if invoice_state == 'overdue' %}
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/10 text-red-400 text-xs font-semibold border border-red-500/20">
+                        <span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span> Overdue
+                    </span>
+                {% elif invoice_state == 'pending' %}
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-400 text-xs font-semibold border border-amber-500/20">
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Pending
+                    </span>
+                {% else %}
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-xs font-semibold border border-emerald-500/20">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
+                    </span>
+                {% endif %}
+            </div>
+
+            <!-- Body -->
+            <div class="p-6">
+                
+                <!-- Dynamic Alert Message -->
+                {% if invoice_state == 'overdue' %}
+                    <div class="bg-red-500/10 border border-red-500/20 rounded-xl p-4 mb-6">
+                        <p class="text-sm font-bold text-red-400"><i class="fas fa-triangle-exclamation mr-2"></i> Payment Overdue</p>
+                        <p class="text-xs text-red-300 mt-1">
+                            Your account is past due. Please pay ₦{{ active_invoice.total_amount_due|intcomma }} immediately to avoid service interruption.
+                        </p>
+                    </div>
+                {% elif invoice_state == 'pending' %}
+                    <div class="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 mb-6">
+                        <p class="text-sm font-bold text-amber-400"><i class="fas fa-clock mr-2"></i> Upcoming Invoice</p>
+                        <p class="text-xs text-amber-300 mt-1">
+                            Your invoice of ₦{{ active_invoice.total_amount_due|intcomma }} is ready. Pay before {{ active_invoice.due_date|date:"M d, Y" }} to ensure uninterrupted service.
+                        </p>
+                    </div>
+                {% endif %}
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-8">
+                    
+                    {% if restaurant.business_type == 'vendor' %}
+                        <!-- ================= VENDOR VIEW ================= -->
+                        <div>
+                            <p class="text-xs text-gray-500 font-semibold uppercase tracking-wider mb-1">Subscription Fee</p>
+                            <p class="text-lg font-bold text-white">₦6,500.00</p>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500 font-semibold uppercase tracking-wider mb-1">Cycle</p>
+                            <p class="text-lg font-bold text-white">Rolling 30 Days</p>
+                        </div>
+
+                    {% else %}
+                        <!-- ================= RESTAURANT VIEW ================= -->
+                        <div class="sm:col-span-2 bg-[#1f1f22] p-4 rounded-xl border border-gray-800">
+                            <p class="text-xs text-gray-500 font-semibold uppercase tracking-wider mb-3">Invoice Breakdown</p>
+                            
+                            <div class="space-y-2 text-sm">
+                                <div class="flex justify-between text-gray-300">
+                                    <span>Cash / POS Audit Fee (1%)</span>
+                                    <span>₦{{ active_invoice.cash_pos_fee|intcomma }}</span>
+                                </div>
+                                <div class="flex justify-between text-gray-300">
+                                    <span>Minimum Retainer Shortfall</span>
+                                    <span>₦{{ active_invoice.retainer_shortfall|intcomma }}</span>
+                                </div>
+                                <div class="pt-2 mt-2 border-t border-gray-700 flex justify-between font-bold text-white">
+                                    <span>Total Amount Due</span>
+                                    <span class="text-indigo-400">₦{{ active_invoice.total_amount_due|intcomma }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    {% endif %}
+
+                    <!-- 👇 FIXED DATE LOGIC HERE -->
+                    {% if invoice_state != 'active' %}
+                        <!-- If they have an unpaid invoice, show the CURRENT due date -->
+                        <div class="sm:col-span-2">
+                            <p class="text-xs text-gray-500 font-semibold uppercase tracking-wider mb-1">Current Invoice Due Date</p>
+                            <p class="text-lg font-bold text-white text-amber-400">
+                                {{ active_invoice.due_date|date:"F d, Y" }}
+                            </p>
+                        </div>
+                    {% elif restaurant.business_type == 'vendor' %}
+                        <!-- If they are paid AND a vendor, show their NEXT billing date -->
+                        <div class="sm:col-span-2">
+                            <p class="text-xs text-gray-500 font-semibold uppercase tracking-wider mb-1">Next Billing Date</p>
+                            <p class="text-lg font-bold text-white">
+                                {% if restaurant.next_billing_date %}
+                                    {{ restaurant.next_billing_date|date:"F d, Y" }}
+                                {% else %}
+                                    Not started
+                                {% endif %}
+                            </p>
+                        </div>
+                    {% endif %}
+                    <!-- 👆 END OF FIX -->
+
+                </div>
+
+                <!-- Payment Method -->
+                <div class="flex items-center justify-between p-4 bg-[#1f1f22] rounded-xl border border-gray-800 mb-6">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-full bg-emerald-500/20 flex items-center justify-center">
+                            <i class="fas fa-building-columns text-emerald-400"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-semibold text-white">Bank Transfer</p>
+                            <p class="text-xs text-gray-400">Pay via virtual account</p>
+                        </div>
+                    </div>
+                    <span class="text-emerald-400 text-sm font-medium">Recommended</span>
+                </div>
+
+                <!-- Dynamic Action Button -->
+                {% if invoice_state == 'overdue' %}
+                    <button @click="startSubscriptionPayment('{{ active_invoice.invoice_id }}')" 
+                            class="w-full bg-red-500 hover:bg-red-600 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-red-500/20 flex items-center justify-center gap-2">
+                        <i class="fas fa-exclamation-circle"></i>
+                        Pay Overdue Balance (₦{{ active_invoice.total_amount_due|intcomma }})
+                    </button>
+                {% elif invoice_state == 'pending' %}
+                    <button @click="startSubscriptionPayment('{{ active_invoice.invoice_id }}')" 
+                            class="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2">
+                        <i class="fas fa-clock"></i>
+                        Pay Invoice (₦{{ active_invoice.total_amount_due|intcomma }})
+                    </button>
+                {% else %}
+                    <button disabled
+                            class="w-full bg-gray-800 text-gray-500 font-bold py-3.5 rounded-xl cursor-not-allowed flex items-center justify-center gap-2 border border-gray-700">
+                        <i class="fas fa-check-circle text-emerald-500"></i>
+                        You have no outstanding invoices
+                    </button>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Billing History -->
+        <div class="bg-[#161618] rounded-2xl border border-gray-800 overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-800">
+                <h3 class="text-base font-bold text-white">Billing History</h3>
+            </div>
+            <div class="p-6 text-center text-gray-500 text-sm">
+                Past invoices will appear here.
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value;
+        if (csrfToken) {
+            axios.defaults.headers.common['X-CSRFToken'] = csrfToken;
+        }
+    </script>
+
+    {% include 'partials/squad_payment.html' %}
+</div>
+
+{% endblock %}

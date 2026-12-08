@@ -151,6 +151,16 @@
                     <span>Invite Manager</span>
                 </a>
                 {% endif %}
+
+                {% if request.user.memberships.first.role == 'owner'%}
+                <a href="{% url 'useradmin:billing' %}" 
+                   class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors {% if 'billing' in request.path %}nav-link-active{% endif %}">
+                    <i class="fas fa-file-invoice w-5 text-center"></i>
+                    <span>Billing</span>
+                </a>
+                {% endif %}
+
+
             {% endif %}
 
             <a href="https://t.me/{{support}}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors">

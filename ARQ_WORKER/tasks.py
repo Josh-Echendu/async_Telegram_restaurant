@@ -104,9 +104,14 @@ async def process_stream_message(
     restaurant_id     = task["restaurant_id"]
     restaurant_name   = task["restaurant_name"]
     bot_username      = task["bot_username"]
+    bot_id            = task["bot_id"]
     owner_telegram_id = task["owner_telegram_id"]
     owner_name        = task.get("owner_name", "Restaurant Owner")
     service_mode      = (task.get("service_mode") or "").lower()
+    business_type     = business_type,     # ✅ Pass business_type
+    dine_in_group_id  = task.get("dine_in_group_id"), # ✅ Pass old ID
+    delivery_group_id = task.get("delivery_group_id") # ✅ Pass old ID
+
 
     attempt_key = f"telegram:setup:attempts:{message_id}"
     lock_key    = f"telegram:setup:lock:{restaurant_id}"
@@ -152,9 +157,13 @@ async def process_stream_message(
                 result = await setup_restaurant_telegram(
                     restaurant_name   = restaurant_name,
                     bot_username      = bot_username,
+                    bot_id            = bot_id,
                     owner_telegram_id = owner_telegram_id,
                     owner_name        = owner_name,
                     service_mode      = service_mode,
+                    business_type     = business_type,     # ✅ Pass business_type
+                    dine_in_group_id  = dine_in_group_id,  # ✅ Pass old ID
+                    delivery_group_id = delivery_group_id  # ✅ Pass old ID
                 )
 
                 # --- SUCCESS ---
@@ -200,7 +209,7 @@ async def process_daily_disbursement_message(
     # --- unpack ---
     restaurant_name = task["restaurant_name"]
     restaurant_id   = task["restaurant_id"]
-    owner_username  = task["owner_telegram_username"] 
+    owner_telegram_id  = task["owner_telegram_id"] 
     bank_name       = task["bank_name"]
     account_number  = task["account_number"]
     transfer_total  = task["transfer_total"]
@@ -252,7 +261,7 @@ async def process_daily_disbursement_message(
                 # 👇 FIX 2: Removed the 'app' argument since your setup function uses the global app
                 result = await setup_daily_restaurant_disbursement(
                     restaurant_name=restaurant_name,
-                    owner_username=owner_username,
+                    owner_telegram_id=owner_telegram_id,
                     bank_name=bank_name,
                     account_number=account_number,
                     transfer_total=transfer_total,
@@ -300,13 +309,14 @@ async def process_invoice_reminder_message(
 
     restaurant_name = task["restaurant_name"]
     restaurant_id   = task["restaurant_id"]
-    owner_username  = task["owner_telegram_username"]
+    owner_telegram_id  = task["owner_telegram_id"]
     message_type    = task["message_type"]
     month           = task["month"]
     amount_due      = task["amount_due"]
     due_date        = task["due_date"]
     days_remaining  = task["days_remaining"]
     invoice_id      = task["invoice_id"]
+    business_type   = task.get("business_type")  # Default to "vendor" if not provided
     
     lock_key = f"telegram:invoice_lock:{restaurant_id}"
     attempt_key = f"telegram:invoice_attempts:{message_id}"
@@ -342,14 +352,15 @@ async def process_invoice_reminder_message(
 
                 result = await setup_invoice_reminders(
                     restaurant_name=restaurant_name,
-                    owner_username=owner_username,
+                    owner_telegram_id=owner_telegram_id,
                     message_type=message_type,
                     month=month,
                     amount_due=amount_due,
                     due_date=due_date,
                     days_remaining=days_remaining,
                     invoice_id=invoice_id,
-                    restaurant_id=restaurant_id
+                    restaurant_id=restaurant_id,
+                    business_type=business_type
                 )
 
                 # --- SUCCESS ---

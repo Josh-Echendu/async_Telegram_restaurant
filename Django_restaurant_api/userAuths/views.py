@@ -680,7 +680,8 @@ def create_restaurant_view(request):
                     RestaurantMembership.objects.create(
                         user=request.user,
                         restaurant=restaurant,
-                        role='owner'
+                        role='owner',
+                        is_active=True,
                     )
 
                     messages.success(request, f"Welcome! {restaurant_name} has been created.")

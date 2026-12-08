@@ -259,6 +259,7 @@ def squad_webhook(request):
         return HttpResponse(status=400)
     except Exception as e:
         print(f"❌ Webhook error: {e}")
+        # transaction.set_rollback(True)  # <-- Forces DB rollback!
         return HttpResponse(status=500)
     
 
@@ -306,13 +307,14 @@ def sse_payment_status(request, checkout_session_id=None, invoice_id=None):
 class RequeryInvoiceStatusAPIView(APIView):
     
     def post(self, request):
+
         invoice_id = request.data.get('invoice_id')
 
         if not invoice_id:
             return Response({'error': 'Missing parameters'}, status=status.HTTP_400_BAD_REQUEST)
 
         # 1. Fetch Invoice (Ultra-Fast: No Python Model created yet)
-        invoice_data = AuditInvoice.objects.filter(invoice_id=invoice_id).values('pk', 'status').first()
+        invoice_data = AuditInvoice.objects.filter(invoice_id=invoice_id).values('pk', 'status', 'transaction_ref').first()
 
         if not invoice_data:
             return Response({'error': 'Invoice not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -322,7 +324,7 @@ class RequeryInvoiceStatusAPIView(APIView):
 
         # 2. Re-query Squad (NO LOCKS HELD - Safe!)
         try:
-            latest_status, amount_received, rows = check_squad_transaction_status(invoice_data.transaction_ref)
+            latest_status, amount_received, rows = check_squad_transaction_status(invoice_data.get('transaction_ref'))
             
             if latest_status in ['success', 'mismatch', 'expired']:
                 
@@ -345,7 +347,7 @@ class RequeryInvoiceStatusAPIView(APIView):
                     600,
                     json.dumps({
                         "status": latest_status,
-                        "transaction_ref": invoice_data.transaction_ref,
+                        "transaction_ref": invoice_data.get('transaction_ref'),
                         "message": "Invoice payment processed successfully."
                     })
                 )
@@ -359,6 +361,8 @@ class RequeryInvoiceStatusAPIView(APIView):
             return Response({'error': 'Failed to re-query Squad'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         
+requery_invoice_status_api_view = RequeryInvoiceStatusAPIView.as_view()
+
 
 
 class RequeryPaymentStatusAPIView(APIView):
@@ -412,6 +416,7 @@ class RequeryPaymentStatusAPIView(APIView):
 
         except Exception as e:
             print(f"Re-query error: {e}")
+            # transaction.set_rollback(True)  # <-- Forces DB rollback!
             return Response({'error': 'Failed to re-query Squad'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 requery_payment_status_api_view = RequeryPaymentStatusAPIView.as_view()
@@ -614,9 +619,11 @@ class CreatePaymentSessionAPIView(APIView):
             
         except Exception as e:
             print(f"Payment Session Error: {e}")
+            # transaction.set_rollback(True)  # <-- Forces DB rollback!
             return Response({'error': "Internal server error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 create_payment_session = CreatePaymentSessionAPIView.as_view()
+
 
 
 class CreateInvoicePaymentSessionAPIView(APIView):
@@ -778,6 +785,7 @@ class CreateInvoicePaymentSessionAPIView(APIView):
             
         except Exception as e:
             print(f"Invoice Payment Session Error: {e}")
+            # transaction.set_rollback(True)  # <-- Forces DB rollback!
             return Response({'error': "Internal server error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 create_invoice_payment_api_view = CreateInvoicePaymentSessionAPIView.as_view()
@@ -792,7 +800,7 @@ def pay_invoice_view(request, restaurant_id, invoice_id):
 
     # 2. If already paid, show the success receipt
     if invoice.status == 'paid':
-        return render(request, 'invoice_receipt.html', {
+        return render(request, 'restaurant/invoice_receipt.html', {
             'restaurant': restaurant,
             'invoice': invoice
         })

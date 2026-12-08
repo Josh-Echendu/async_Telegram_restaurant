@@ -1,12 +1,13 @@
 from django.urls import path
-from .views import (change_order_status, categories, add_category, 
+from .views import (change_order_status, categories, add_category, disconnect_telegram, 
                     edit_category, delete_category, dashboard,
                     edit_product, products, add_product, delete_product,
-                    delivery_hours, toggle_product_active, update_delivery_hours, dine_in_orders, delivery_orders,
+                    delivery_hours, settings_telegram_callback, toggle_product_active, update_delivery_hours, dine_in_orders, delivery_orders,
                     dine_in_order_details, delivery_order_details, pos_config, shop_settings,
                     metaoauthhandshake_api_view, update_account_settings,
                     update_business_settings, update_operations_settings, update_bank_settings,
-                    update_bot_settings, toggle_shop_status, invite_manager, remove_manager
+                    update_bot_settings, toggle_shop_status, invite_manager, remove_manager, verify_bank_account, verify_bot_token, 
+                    billing_settings_view
                     
 )
 
@@ -40,6 +41,7 @@ urlpatterns = [
     path("pos-config/", pos_config, name="pos-config"),
 
     path('invite-manager/', invite_manager, name='invite-manager'),
+    path('api/billing', billing_settings_view, name='billing'),
     path('remove-manager/<int:membership_id>/', remove_manager, name='remove-manager'),
 
 
@@ -49,9 +51,16 @@ urlpatterns = [
     path('settings/business/', update_business_settings, name='update-business-settings'),
     path('settings/toggle-shop-status/', toggle_shop_status, name='toggle-shop-status'),
     path('settings/operations/', update_operations_settings, name='update-operations-settings'),
+
+    path('settings/verify-bank-account/', verify_bank_account, name='verify-bank-account'),
     path('settings/bank/', update_bank_settings, name='update-bank-settings'),
+
     path('settings/bot/', update_bot_settings, name='update-bot-settings'),
-    
+    path('settings/verify-bot-token/', verify_bot_token, name='verify-bot-token'),
+    path('settings/telegram-callback/', settings_telegram_callback, name='settings-telegram-callback'),
+    path('settings/disconnect-telegram/', disconnect_telegram, name='disconnect-telegram'),
+
+
     # meta callback
     path('api/v1/auth/meta-callback/', metaoauthhandshake_api_view, name='meta-callback'),
 

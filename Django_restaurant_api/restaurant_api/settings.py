@@ -211,7 +211,10 @@ SESSION_ENGINE = 'django.contrib.sessions.backends.signed_cookies'
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'
 
 # Session cookie settings (SECURE!)
-SESSION_COOKIE_AGE = 86400  # 24 hours in seconds
+
+# users should still be logged in not for them to be logged out after 24 hours, so we use django normal 14days
+# SESSION_COOKIE_AGE = 86400  # 24 hours in seconds
+
 SESSION_COOKIE_SECURE = True  # Only send over HTTPS
 SESSION_COOKIE_HTTPONLY = True  # Cannot be accessed by JavaScript
 SESSION_COOKIE_SAMESITE = 'Lax'  # CSRF protection

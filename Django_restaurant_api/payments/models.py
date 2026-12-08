@@ -116,36 +116,23 @@ class AuditInvoice(models.Model):
     webhook_payload = models.JSONField(null=True, blank=True)
     squad_data = models.JSONField(null=True, blank=True)
 
-    restaurant = models.ForeignKey(
-        'restaurants.Restaurant', 
-        on_delete=models.PROTECT, 
-        related_name='invoices',
+    restaurant = models.ForeignKey('restaurants.Restaurant', on_delete=models.PROTECT, related_name='invoices',
         help_text="The restaurant being billed for their Cash and POS audit fees."
     )
     month = models.DateField(
         help_text="The specific month these audit fees apply to (e.g., 2026-11-01)."
     ) 
-    cash_pos_fee = models.DecimalField(
-        max_digits=12, 
-        decimal_places=2,
+    cash_pos_fee = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True,
         help_text="The accumulated (1%) fee from Cash and POS orders for that month."
     ) 
-    retainer_shortfall = models.DecimalField(
-        max_digits=12, 
-        decimal_places=2,
+    retainer_shortfall = models.DecimalField(max_digits=12, decimal_places=2,
         help_text="The top-up amount billed if their total monthly fee was less than the ₦25,000 minimum retainer."
     ) 
-    total_amount_due = models.DecimalField(
-        max_digits=12, 
-        decimal_places=2,
+    total_amount_due = models.DecimalField(max_digits=12, decimal_places=2,
         help_text="The final amount the restaurant owes (Cash/POS fees + Minimum retainer shortfall)."
     )
     
-    status = models.CharField(
-        max_length=20, 
-        choices=STATUS_CHOICES, 
-        default='pending', 
-        db_index=True,
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True,
         help_text="The payment status of this invoice (Pending, Paid, or Overdue)."
     )
 
