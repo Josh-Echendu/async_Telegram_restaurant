@@ -4,7 +4,7 @@ from django.utils import timezone
 from django.conf import settings
 from orders.models import OrderBatch, CheckoutSession
 from django.db import transaction
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_UP 
 from .models import LedgerEntry
 import requests
 import time
@@ -34,10 +34,10 @@ def create_ledger_entry(session, payment_method):
 
             # If they are past the 30-day trial, charge the 1%
             if days_active >= 30:
-                fee = (gross * Decimal('0.01')).quantize(Decimal('0.01'), rounding=ROUND_DOWN)
+                fee = (gross * Decimal('0.01')).quantize(Decimal('0.01'), rounding=ROUND_UP)
     else:
         # Restaurants always pay 1%
-        fee = (gross * Decimal('0.01')).quantize(Decimal('0.01'), rounding=ROUND_DOWN)
+        fee = (gross * Decimal('0.01')).quantize(Decimal('0.01'), rounding=ROUND_UP)
 
     net = gross - fee
     status = 'pending_payout' if payment_method == 'transfer' else 'pending_invoice'
@@ -300,7 +300,8 @@ def check_squad_transaction_status(transaction_reference, max_retries=3):
         "Content-Type": "application/json",
     }
 
-    RETRYABLE = {500, 429}
+    RETRYABLE = {500, 502, 503, 504, 429}
+
 
     for attempt in range(1, max_retries + 1):
         try:

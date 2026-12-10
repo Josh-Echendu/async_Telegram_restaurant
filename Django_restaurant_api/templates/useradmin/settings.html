@@ -713,6 +713,26 @@
                     .catch(e => console.error('Failed to load LGAs:', e));
             },
 
+            init() {
+
+                // Fetch LGA data
+                fetch('/static/data/nigeria-lgas.json')
+                    .then(r => r.json())
+                    .then(data => {
+                        this.allLgas = data;
+                        this.statesList = Object.keys(data);
+                    })
+                    .catch(e => console.error('Failed to load LGAs:', e));
+
+                // Fetch Bank data
+                fetch('/static/data/nigerian_banks.json')
+                    .then(r => r.json())
+                    .then(data => {
+                        this.banksList = data;
+                    })                    
+                    .catch(e => console.error('Failed to load Banks:', e));
+            },
+
             // ===== VALIDATION METHODS =====
             validateAccount() {
                 if (!this.form.first_name) return 'First name is required.';
@@ -826,31 +846,7 @@
             botError: '',
 
             // Bank State
-            banksList: [
-                { "name": "Access Bank", "nip_code": "000014" },
-                { "name": "Zenith Bank", "nip_code": "000015" },
-                { "name": "GTBank", "nip_code": "000013" },
-                { "name": "UBA", "nip_code": "000004" },
-                { "name": "First Bank of Nigeria", "nip_code": "000016" },
-                { "name": "Moniepoint MFB", "nip_code": "090405" },
-                { "name": "OPay", "nip_code": "100004" },
-                { "name": "PalmPay", "nip_code": "100033" },
-                { "name": "Kuda MFB", "nip_code": "090267" },
-                { "name": "Fidelity Bank", "nip_code": "000007" },
-                { "name": "FCMB", "nip_code": "000003" },
-                { "name": "Sterling Bank", "nip_code": "000001" },
-                { "name": "Union Bank", "nip_code": "000018" },
-                { "name": "Polaris Bank", "nip_code": "000008" },
-                { "name": "Providus Bank", "nip_code": "000023" },
-                { "name": "Stanbic IBTC Bank", "nip_code": "000012" },
-                { "name": "Ecobank Nigeria", "nip_code": "000010" },
-                { "name": "Wema Bank", "nip_code": "000017" },
-                { "name": "Keystone Bank", "nip_code": "000002" },
-                { "name": "Titan Trust Bank", "nip_code": "000025" },
-                { "name": "Globus Bank", "nip_code": "000027" },
-                { "name": "VFD MFB (VBank)", "nip_code": "090110" },
-                { "name": "FairMoney MFB", "nip_code": "090551" }
-            ],
+            banksList: [], // 👈 Use an empty array
             showBankModal: false,
             selectedBank: '',
             accountNumber: '',
