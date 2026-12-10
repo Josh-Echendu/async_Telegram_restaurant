@@ -219,10 +219,26 @@ def process_invoice_payment_status(invoice, squad_status, amount_received=None, 
             now = timezone.now()
             
             # If they pay BEFORE the due date, extend from the old due date
-            if restaurant.next_billing_date and restaurant.next_billing_date > now:
-                restaurant.next_billing_date = restaurant.next_billing_date + timedelta(days=30)
+            if invoice.due_date and invoice.due_date > now:
+                restaurant.next_billing_date = invoice.due_date + timedelta(days=30)
             else:
                 # If they pay LATE, extend from today
+                restaurant.next_billing_date = now + timedelta(days=30)
+
+        if restaurant.business_type == 'vendor':
+
+            now = timezone.now()
+            
+            # 👇 FIX: Compare date to date
+            if invoice.due_date and invoice.due_date >= now.date():
+                
+                # They paid EARLY or ON TIME. Anchor to the immutable due_date. We add 30 days, and combine it with the exact time they paid today.
+                target_date = invoice.due_date + timedelta(days=30)
+
+                restaurant.next_billing_date = timezone.make_aware(datetime.combine(target_date, now.time()))
+            else:
+
+                # They paid LATE. Extend from today.
                 restaurant.next_billing_date = now + timedelta(days=30)
             
         restaurant.save(update_fields=[
@@ -348,22 +364,231 @@ def check_squad_transaction_status(transaction_reference, max_retries=3):
 
 
 
+def check_squad_payout_status(transaction_reference, max_retries=3):
+    """
+    Query Squad for the status of a payout.
+    Returns: (status_string, data_or_message)
+    status_string can be: 'success', 'failed', or 'processing'
+    """
+    url = "https://sandbox-api-d.squadco.com/payout/requery"
+    headers = {
+        "Authorization": f"Bearer {settings.SQUAD_SECRET_KEY}",
+        "Content-Type": "application/json"
+    }
+    payload = {"transaction_reference": transaction_reference}
+
+    # Retry on 500-level errors or 429 (Rate Limit)
+    RETRYABLE = {500, 502, 503, 504, 429}
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = requests.post(url, json=payload, headers=headers, timeout=15)
+
+            # Retry if we hit a server error or rate limit
+            if response.status_code in RETRYABLE and attempt < max_retries:
+                logger.warning(
+                    f"Squad Payout Requery returned {response.status_code} for {transaction_reference} "
+                    f"(attempt {attempt}/{max_retries}) — retrying..."
+                )
+                time.sleep(2 ** attempt)  # Exponential backoff: 2s, 4s
+                continue
+
+            data = response.json()
+
+            # 1. SUCCESS (Squad confirms the money left)
+            if response.status_code == 200 and data.get('success'):
+                return 'success', data.get('data', {})
+
+            # 2. NOT FOUND (Squad has no record of this reference)
+            elif response.status_code == 404:
+                return 'failed', data.get('message', 'Transaction not found')
+
+            # 3. OTHER ERRORS (Invalid keys, missing params, etc.)
+            else:
+                return 'failed', data.get('message', 'Unknown API error')
+
+        except requests.RequestException as e:
+            logger.error(f"Network error checking payout {transaction_reference} (attempt {attempt}/{max_retries}): {e}")
+            if attempt == max_retries:
+
+                # If the network fails completely, we don't know the status. Leave as 'processing'.
+                return 'processing', str(e)
+            time.sleep(2 ** attempt)
+            
+        except Exception as e:
+            logger.error(f"Unexpected error checking payout {transaction_reference}: {e}")
+            if attempt == max_retries:
+                
+                # If the network fails completely, we don't know the status. Leave as 'processing'.
+                return 'failed', str(e)
+            time.sleep(2 ** attempt)
+
+
+    return 'processing', 'Max retries reached'
+
+
+def verify_squad_account_name(bank_code, account_number, max_retries=3):
+    """
+    Calls Squad API to verify the account name before initiating a payout.
+    Returns: (success_bool, account_name, error_message)
+    """
+    url = "https://sandbox-api-d.squadco.com/payout/account/lookup"
+    headers = {
+        "Authorization": f"Bearer {settings.SQUAD_SECRET_KEY}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "bank_code": bank_code,
+        "account_number": account_number
+    }
+
+    # Retry on 500-level errors or 429 (Rate Limit)
+    RETRYABLE = {500, 502, 503, 504, 429}
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            # Using POST as specified in the Squad docs
+            response = requests.post(url, json=payload, headers=headers, timeout=25)
+
+            # Retry if we hit a server error or rate limit
+            if response.status_code in RETRYABLE and attempt < max_retries:
+                logger.warning(
+                    f"Squad Lookup returned {response.status_code} for {account_number} "
+                    f"(attempt {attempt}/{max_retries}) — retrying..."
+                )
+                time.sleep(2 ** attempt)  # Exponential backoff: 2s, 4s
+                continue
+
+            data = response.json()
+
+            # 1. SUCCESS (Account found)
+            if response.status_code == 200 and data.get('success'):
+                account_name = data.get('data', {}).get('account_name')
+                return True, account_name, None
+
+            # 2. CLIENT ERRORS (401, 403, 404, 400)
+            else:
+                error_msg = data.get('message', 'Unknown lookup error')
+                logger.error(f"Squad Lookup failed for {account_number}: {error_msg}")
+                return False, None, error_msg
+
+        except requests.RequestException as e:
+            logger.error(f"Network error during lookup for {account_number} (attempt {attempt}/{max_retries}): {e}")
+            if attempt == max_retries:
+                return False, None, "Network error. Could not reach Squad."
+            time.sleep(2 ** attempt)
+            
+        except Exception as e:
+            logger.error(f"Unexpected error during lookup for {account_number}: {e}")
+            if attempt == max_retries:
+                return False, None, "Unexpected error."
+            time.sleep(2 ** attempt)
+
+    return False, None, "Max retries reached."
+
+
+def initiate_squad_transfer(restaurant, amount, transaction_reference, max_retries=3):
+    """
+    Initiates a fund transfer via Squad API.
+    Returns: (success_bool, message_or_data)
+    """
+    url = "https://sandbox-api-d.squadco.com/payout/transfer"
+    
+    headers = {
+        "Authorization": f"Bearer {settings.SQUAD_SECRET_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    # ⚠️ IMPORTANT: Squad requires the Merchant ID to be appended to the reference.
+    # Ensure your `transaction_reference` generation logic includes this. 
+    # e.g., "SBS5B8VU36_12345"
+    
+    payload = {
+        "remark": f"Payout to {restaurant.name}",
+        "bank_code": restaurant.bank_code,
+        "currency_id": "NGN",
+        "amount": str(amount), # Squad requires this as a string
+        "account_number": restaurant.account_number,
+        "transaction_reference": transaction_reference,
+        "account_name": restaurant.bank_account_name
+    }
+
+    # Codes that should trigger an immediate retry
+    RETRYABLE_CODES = {500, 502, 503, 504, 429}
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = requests.post(url, json=payload, headers=headers, timeout=20)
+            data = response.json()
+
+            # 1. Handle immediate retries for server errors / rate limits
+            if response.status_code in RETRYABLE_CODES and attempt < max_retries:
+                logger.warning(
+                    f"Squad Transfer returned {response.status_code} for {transaction_reference} "
+                    f"(attempt {attempt}/{max_retries}) — retrying..."
+                )
+                time.sleep(2 ** attempt)  # Exponential backoff: 2s, 4s
+                continue
+
+            # 2. SUCCESS
+            if response.status_code == 200 and data.get('success'):
+                return True, data.get('data', {})
+
+            # 3. HANDLE SPECIFIC ERROR CODES
+            status_code = response.status_code
+            error_msg = data.get('message', 'Unknown error')
+            
+            if status_code == 424:
+                # Timeout/Failed - This means we MUST requery to find out the true status
+                logger.error(f"Squad Transfer TIMEOUT (424) for {transaction_reference}. Must requery.")
+                return False, "424_Timeout"
+                
+            elif status_code == 400:
+                logger.error(f"Squad Transfer Bad Request (400) for {transaction_reference}: {error_msg}")
+                return False, f"Bad Request: {error_msg}"
+                
+            elif status_code in [401, 403]:
+                logger.critical(f"Squad Transfer Auth Error ({status_code}) - Check your API Keys!")
+                return False, "Authentication failed. Check API keys."
+                
+            elif status_code == 404:
+                return False, "Not Found"
+                
+            elif status_code == 412:
+                return False, "Reversed"
+                
+            elif status_code == 422:
+                return False, "Unprocessed"
+                
+            else:
+                return False, f"Failed with status {status_code}: {error_msg}"
+
+        except requests.RequestException as e:
+            logger.error(f"Network error on Transfer for {transaction_reference} (attempt {attempt}/{max_retries}): {e}")
+            if attempt == max_retries:
+                return False, f"Network Error: {str(e)}"
+            time.sleep(2 ** attempt)
+            
+        except Exception as e:
+            logger.error(f"Unexpected error on Transfer for {transaction_reference} (attempt {attempt}/{max_retries}): {e}")
+            if attempt == max_retries:
+                return False, f"Unexpected Error: {str(e)}"
+            time.sleep(2 ** attempt)
+
+    return False, "Max retries reached."
+
 
 
 def push_disbursement_to_telegram_stream(restaurant, transfer_total, platform_fee, net_payout):
-    owner_telegram_username = restaurant.owner_telegram_id or restaurant.owner_telegram_username
+    owner_telegram_id = restaurant.owner_telegram_id
 
-    if not owner_telegram_username:
+    if not owner_telegram_id:
         return 
-
-    # Ensure the username has the @ symbol for Pyrogram
-    if not owner_telegram_username.startswith('@'):
-        owner_telegram_username = f"@{owner_telegram_username}"
 
     payload = {
         "event_type": "DAILY_DISBURSEMENT",
         "status": "success",
-        "restaurant_id": restaurant.id,
+        "restaurant_id": restaurant.rid,
         "restaurant_name": restaurant.name,
         "account_number": restaurant.account_number,
         "bank_name": restaurant.bank_name,
@@ -373,7 +598,7 @@ def push_disbursement_to_telegram_stream(restaurant, transfer_total, platform_fe
         "platform_fee": f"{platform_fee:,.2f}",
         "net_amount": f"{net_payout:,.2f}",
         
-        "owner_telegram_username": owner_telegram_username
+        "owner_telegram_id": owner_telegram_id
     }
 
     redis_client.xadd(

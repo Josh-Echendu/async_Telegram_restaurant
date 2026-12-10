@@ -6,13 +6,36 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.conf import settings
 from django.urls import reverse
 import jwt
+from django.db import transaction, IntegrityError
 
 
-def get_vpay_public_key():
-    """Return the appropriate VPay public key based on the domain."""
-    if settings.VPAY_DOMAIN == 'sandbox':
-        return settings.VPAY_SANDBOX_PUBLIC_KEY
-    return settings.VPAY_LIVE_PUBLIC_KEY
+
+def save_unique_reference(session=None, invoice=None, payout=None, max_retries=3):
+    """Save session or invoice with retry on transaction_reference collision."""
+    for attempt in range(max_retries):
+        
+        # 👇 transaction.atomic() inside the loop is perfect
+        with transaction.atomic():
+            try:
+                if session:
+                    session.transaction_reference = generate_transaction_reference(session.session_id)
+                    session.save(update_fields=['transaction_reference'])
+                    return session
+                elif invoice:
+                    invoice.transaction_ref = generate_transaction_reference(invoice.invoice_id)
+                    invoice.save(update_fields=['transaction_ref'])
+                    return invoice
+                elif payout:
+                    payout.reference = generate_transaction_reference(payout.payout_pid)
+                    payout.save(update_fields=['reference'])
+                    return payout
+            except IntegrityError:
+                if attempt == max_retries - 1:
+                    raise
+                continue
+                
+    return session or invoice or payout # 👈 Safe fallback return
+
 
 
 def generate_transaction_reference(id_val):
@@ -30,6 +53,8 @@ def generate_transaction_reference(id_val):
         return f"FORK-{clean_id}-{unique_suffix}"
     elif clean_id.startswith('inv_'):
         return f"{clean_id}-{unique_suffix}".upper()
+    elif clean_id.startswith('payout_'):
+        return f"{settings.SQUAD_MERCHANT_ID}-{clean_id}-{unique_suffix}".upper()
     else:
         # Fallback just in case
         return f"REF-{clean_id}-{unique_suffix}".upper()

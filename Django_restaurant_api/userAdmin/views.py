@@ -1025,6 +1025,7 @@ def update_operations_settings(request, restaurant_id=None):
     posted_business_type = (request.POST.get('business_type') or '').strip().lower()
 
     if not restaurant.business_type:
+        
         # Onboarding: must choose a type, and it's locked from now on
         if posted_business_type not in ('restaurant', 'vendor'):
             return JsonResponse(

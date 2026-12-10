@@ -422,16 +422,8 @@ CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 
 
-# VPay Settings
-VPAY_SANDBOX_PUBLIC_KEY = os.getenv('VPAY_SANDBOX_PUBLIC_KEY')
-VPAY_SANDBOX_SECRET_KEY = os.getenv('VPAY_SANDBOX_SECRET_KEY')
-VPAY_LIVE_PUBLIC_KEY = os.getenv('VPAY_LIVE_PUBLIC_KEY')
-VPAY_LIVE_SECRET_KEY = os.getenv('VPAY_LIVE_SECRET_KEY')
-VPAY_WEBHOOK_SECRET = os.getenv('VPAY_WEBHOOK_SECRET')
-VPAY_DOMAIN = 'live'  # or 'sandbox'
-
-
-SQUAD_SANDBOX_BASE_URL = os.getenv("SQUAD_SANDBOX_BASE_URL", "https://sandbox-api-d.squadco.com")
+SQUAD_SANDBOX_BASE_URL=os.getenv("SQUAD_SANDBOX_BASE_URL", "https://sandbox-api-d.squadco.com")
+SQUAD_LIVE_BASE_URL=os.getenv("SQUAD_LIVE_BASE_URL", "https://api-d.squadco.com")
 SQUAD_SECRET_KEY=os.getenv("SQUAD_SECRET_KEY")
 SQUAD_PUBLIC_KEY=os.getenv("SQUAD_PUBLIC_KEY")
-
+SQUAD_MERCHANT_ID=os.getenv("SQUAD_MERCHANT_ID")

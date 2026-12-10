@@ -1,6 +1,4 @@
 from decimal import Decimal
-import uuid
-
 from restaurants.models import Restaurant
 from celery import shared_task, group
 from celery.signals import worker_ready
@@ -13,8 +11,13 @@ from django.conf import settings
 from datetime import timedelta
 from django.utils import timezone
 from orders.models import CheckoutSession
-from .utils import check_squad_transaction_status, process_squad_payment_status, push_disbursement_to_telegram_stream, push_invoice_reminder_to_telegram_stream
+from .utils import (
+    check_squad_transaction_status, process_squad_payment_status,
+    push_disbursement_to_telegram_stream, push_invoice_reminder_to_telegram_stream,
+    verify_squad_account_name, check_squad_payout_status, initiate_squad_transfer
+)
 from .models import LedgerEntry, Payout, AuditInvoice
+from .service import save_unique_reference
 
 
 @shared_task(bind=True, max_retries=3)
@@ -67,7 +70,6 @@ def reconcile_pending_payments(self):
 
 
 
-
 @shared_task(bind=True, max_retries=3)
 def disburse_daily_transfers(self):
     logger.info("🚀 Starting daily transfer disbursement...")
@@ -81,77 +83,190 @@ def disburse_daily_transfers(self):
 
     for restaurant_id in restaurants_with_pending:
         try:
+            payout = None
+            total_net = Decimal('0.00')
+            
+            # 👇 1. FETCH RESTAURANT FIRST (No locks)
+            restaurant = Restaurant.objects.filter(id=restaurant_id).first()
+            if not restaurant:
+                continue
+
+            if not all([restaurant.bank_code, restaurant.account_number]):
+                logger.warning(f"Missing bank details for {restaurant.rid}. Skipping.")
+                continue
+
+            # 👇 2. NETWORK LOOKUP (NO LOCKS HELD)
+            is_valid, account_name, error = verify_squad_account_name(
+                restaurant.bank_code, restaurant.account_number
+            )
+
+            if not is_valid:
+                logger.error(f"❌ Account Lookup failed for {restaurant.rid}: {error}")
+                continue 
+
+            if account_name and restaurant.bank_account_name:
+                if account_name.strip().lower() != restaurant.bank_account_name.strip().lower():
+                    logger.warning(
+                        f"⚠️ Name mismatch for {restaurant.rid}. "
+                        f"DB: '{restaurant.bank_account_name}' | Squad: '{account_name}'. Skipping payout."
+                    )
+                    continue
+
+            # 👇 3. NOW OPEN THE TRANSACTION (Fast operations only)
             with transaction.atomic():
                 pending_entries = list(
                     LedgerEntry.objects
-                    .select_for_update(skip_locked=True)
-                    # 👇 FIX 4: Added select_related so we don't hit the DB again for bank details
-                    .select_related('restaurant') 
+                    .select_for_update(skip_locked=True)                    
                     .filter(restaurant_id=restaurant_id, status='pending_payout', payment_method='transfer')
                 )
                 
                 if not pending_entries:
                     continue
                     
-                restaurant = pending_entries[0].restaurant
-                
                 gross_amount = sum(entry.gross_amount for entry in pending_entries)
                 total_net = sum(entry.net_amount for entry in pending_entries)
                 platform_fee = sum(entry.platform_fee for entry in pending_entries)
                 
                 if total_net < Decimal('100.00'):
                     continue
-                    
-                if not all([restaurant.bank_code, restaurant.account_number]):
-                    logger.warning(f"Missing bank details for {restaurant.rid}. Skipping.")
-                    continue
-
-                reference = f"PAYOUT-{restaurant.rid}-{uuid.uuid4().hex[:8].upper()}"
+                                
                 payout = Payout.objects.create(
-                    restaurant=restaurant,
-                    amount=total_net,
-                    reference=reference,
+                    restaurant=restaurant, 
+                    amount=total_net, 
                     status='processing'
                 )
+                payout = save_unique_reference(payout=payout)
                 
-                # Assign the new values in memory
                 for entry in pending_entries:
-                    entry.status = 'paid_out'
+                    entry.status = 'processing'
                     entry.payout = payout
 
-                # 👇 Bulk update in ONE database query
                 LedgerEntry.objects.bulk_update(pending_entries, ['status', 'payout'])
 
-            # Call Squad API OUTSIDE the lock
-            success, msg = initiate_squad_transfer(restaurant, total_net, reference)
+            # 👇 4. CALL SQUAD TRANSFER API (NO LOCKS HELD)
+            success, msg = initiate_squad_transfer(restaurant, total_net, payout.reference)
             
             with transaction.atomic():
+
+                # Lock the payout row to safely update it
+                locked_payout = Payout.objects.select_for_update().get(pk=payout.pk)
+                
                 if success:
-                    payout.status = 'success'
-                    payout.processed_at = timezone.now()
-                    payout.save()
+                    locked_payout.status = 'success'
+                    locked_payout.processed_at = timezone.now()
+                    locked_payout.save()
+                    
+                    LedgerEntry.objects.filter(payout=locked_payout).update(status='paid_out')
                     logger.info(f"✅ Transfer payout success for {restaurant.rid}: ₦{total_net}")
 
                 else:
-                    payout.status = 'failed'
-                    payout.failure_reason = msg
-                    payout.save()
-                    # Revert entries so they try again tomorrow
-                    LedgerEntry.objects.filter(payout=payout).update(status='pending_payout')
-                    logger.error(f"❌ Transfer payout failed for {restaurant.rid}: {msg}")
+                    locked_payout.status = 'failed'
+                    locked_payout.failure_reason = msg
+                    locked_payout.save()
+                    # Note: LedgerEntry remains 'processing' so the reconciler picks it up
+                    logger.error(f"❌ Transfer failed for {restaurant.rid}: {msg}. Reconciler will handle it.")
 
-
-            # 👇 FIX: Push to Telegram OUTSIDE the DB transaction
-            # If this fails, the DB has already safely saved the successful payout.
+            # 👇 5. SEND TELEGRAM MESSAGE (NO LOCKS HELD)
             if success:
                 try:
                     push_disbursement_to_telegram_stream(restaurant, gross_amount, platform_fee, total_net)
                 except Exception as e:
-                    # If Redis is down, log it, but DO NOT crash the Celery task.
                     logger.error(f"⚠️ Failed to push Telegram stream for {restaurant.rid}: {e}")
 
         except Exception as e:
             logger.error(f"Unexpected error processing restaurant {restaurant_id}: {e}")
+
+
+
+def _send_reconciled_telegram_message(restaurant, entries):
+    """Helper function to send the Telegram message after a successful reconciliation."""
+    gross_amount = sum(entry.gross_amount for entry in entries)
+    total_net = sum(entry.net_amount for entry in entries)
+    platform_fee = sum(entry.platform_fee for entry in entries)
+    
+    push_disbursement_to_telegram_stream(restaurant, gross_amount, platform_fee, total_net)
+
+
+@shared_task(bind=True, max_retries=3)
+def reconcile_stuck_payouts(self):
+    logger.info("🔄 Checking for stuck payouts...")
+
+    cutoff = timezone.now() - timedelta(hours=1)
+    
+    stuck_payouts = Payout.objects.filter(
+        status__in=['failed', 'processing'],
+        created_at__lt=cutoff, 
+    ).select_related('restaurant').iterator(chunk_size=100)
+
+    for payout in stuck_payouts:
+        restaurant = payout.restaurant
+        
+        # 2. Ask Squad for the truth (Network I/O - NO LOCKS HELD)
+        squad_status, data_or_msg = check_squad_payout_status(payout.reference)
+
+        # ─── CASE A: Squad says it was a SUCCESS ───
+        if squad_status == 'success':
+            with transaction.atomic():
+                locked_payout = Payout.objects.select_for_update().get(pk=payout.pk)
+                
+                if locked_payout.status != 'success':
+                    locked_payout.status = 'success'
+                    locked_payout.processed_at = timezone.now()
+                    locked_payout.save()
+                    
+                    # 👇 FIX 1: Fetch the actual entries BEFORE updating them
+                    entries = list(LedgerEntry.objects.filter(payout=locked_payout))
+                    LedgerEntry.objects.filter(payout=locked_payout).update(status='paid_out')
+                    
+                    logger.info(f"✅ Reconciled: Payout {payout.reference} was successful.")
+
+                    # 👇 FIX 2: Bind variables by value in the lambda
+                    transaction.on_commit(lambda r=restaurant, e=entries: _send_reconciled_telegram_message(r, e))
+
+
+        # ─── CASE B: Squad confirms it FAILED ───
+        elif squad_status == 'failed':
+
+            if payout.retry_count >= 3:
+                logger.error(f"🛑 Payout {payout.reference} failed 3 times permanently. Giving up.")
+
+                # Revert the LedgerEntry so the restaurant can fix their bank details
+                LedgerEntry.objects.filter(payout=payout).update(status='pending_payout')
+                continue
+
+            logger.info(f"🔄 Squad says {payout.reference} failed. Retrying transfer...")
+            
+            # 3. Retry the transfer (Network I/O - NO LOCKS HELD)
+            success, retry_msg = initiate_squad_transfer(restaurant, payout.amount, payout.reference)
+            
+            if success:
+                with transaction.atomic():
+                    locked_payout = Payout.objects.select_for_update().get(pk=payout.pk)
+                    locked_payout.status = 'success'
+                    locked_payout.processed_at = timezone.now()
+                    locked_payout.save()
+                    
+                    # 👇 FIX 1: Fetch the actual entries
+                    entries = list(LedgerEntry.objects.filter(payout=locked_payout))
+                    LedgerEntry.objects.filter(payout=locked_payout).update(status='paid_out')
+                    
+                    logger.info(f"✅ Retry success for {payout.reference}.")
+
+                    # 👇 FIX 2: Bind variables
+                    transaction.on_commit(lambda r=restaurant, e=entries: _send_reconciled_telegram_message(r, e))
+            else:
+                with transaction.atomic():
+                    locked_payout = Payout.objects.select_for_update().get(pk=payout.pk)
+                    locked_payout.failure_reason = retry_msg
+                    locked_payout.retry_count += 1 # 👈 Increment
+                    locked_payout.save()
+                    logger.warning(f"⚠️ Retry failed again for {payout.reference}.")
+        
+        # ─── CASE C: We don't know yet (Network timeout / 500) ───
+        elif squad_status == 'processing':
+            logger.info(f"⏳ Payout {payout.reference} is still in limbo. Will check again later.")
+
+
 
 
 @shared_task(bind=True, max_retries=3)
@@ -169,6 +284,7 @@ def process_vendor_billing_cycle(self):
     )
 
     for vendor in vendors:
+
         # 👇 Extract the pure date from the DateTimeField
         billing_date = vendor.next_billing_date.date()
         
@@ -198,7 +314,7 @@ def process_vendor_billing_cycle(self):
                 )
                 logger.info(f"📄 Generated ₦6,500 vendor invoice for {vendor.rid} due on {billing_date}")
 
-                
+
 
 @shared_task(bind=True, max_retries=3)
 @transaction.atomic()
@@ -206,6 +322,7 @@ def generate_monthly_invoices(self):
     logger.info("🚀 Starting monthly invoice generation for RESTAURANTS...")
 
     today = timezone.now().date()
+
     first_day_this_month = today.replace(day=1)
     last_month_end = first_day_this_month - timedelta(days=1)
     last_month_start = last_month_end.replace(day=1) 
@@ -412,6 +529,11 @@ def enforce_invoice_payments(self):
 #     'enforce-invoice-payments': {
 #         'task': 'orders.tasks.enforce_invoice_payments',
 #         'schedule': crontab(hour=10, minute=0), # 10 AM Daily
+#     },
+#     'reconcile-stuck-payouts': {
+#         'task': 'orders.tasks.reconcile_stuck_payouts',
+#         # Runs at :00 and :30 of every hour (e.g., 6:00, 6:30, 7:00, 7:30)
+#         'schedule': crontab(minute='0,30'), 
 #     },
 # }
 

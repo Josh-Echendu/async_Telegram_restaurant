@@ -85,13 +85,23 @@ class Restaurant(models.Model):
     lga = models.CharField(max_length=100, null=True, blank=True)
     phone_number = models.CharField(max_length=100, blank=True, null=True)
     
-    bank_account_name = models.CharField(max_length=100, blank=True, null=True)
-    bank_account_number = models.CharField(max_length=100, blank=True, null=True)
+
+    bank_account_name = models.CharField(max_length=100, blank=True, null=True,
+        help_text="The verified name associated with the bank account (returned from the Squad Account Lookup API)."
+    )
+    
+    bank_account_number = models.CharField(max_length=100, blank=True, null=True,
+        help_text="The 10-digit NUBAN account number where payouts will be sent."
+    )
 
     # ✅ ADD THESE TWO:
-    bank_name = models.CharField(max_length=100, blank=True, null=True)
-    bank_code = models.CharField(max_length=10, blank=True, null=True)
-
+    bank_name = models.CharField(max_length=100, blank=True, null=True,
+        help_text="The name of the financial institution (e.g., GTBank, Access Bank)."
+    )
+    
+    bank_code = models.CharField(max_length=10, blank=True, null=True,
+        help_text="The unique NIP code for the bank (e.g., '000013' for GTBank). Required by Squad to route the transfer."
+    )
     # ========== TELEGRAM BOT FIELDS ==========
     bot_username = models.CharField(max_length=100, blank=True, null=True)
     bot_id = models.BigIntegerField(blank=True, null=True) # ✅ ADD THIS

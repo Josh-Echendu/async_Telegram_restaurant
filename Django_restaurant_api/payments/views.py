@@ -1,93 +1,42 @@
 import hashlib
 import hmac
-import json
-import logging
 from sys import platform
-from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_http_methods
 from django.shortcuts import get_object_or_404, render
-
 from django.utils import timezone
 from decimal import Decimal
 from django.conf import settings
-
-from .service import pos_payment_amounts, verify_vpay_webhook
 from orders.models import CheckoutSession, OrderBatch
 from rest_framework.views import APIView
-from django.db import transaction
 from restaurants.models import Restaurant, RestaurantMembership
-from userAuths.models import TelegramUser
 from rest_framework.response import Response  # ✅ CORRECT
 from rest_framework import status  # ✅ CORRECT
 from .models import AuditInvoice
-import uuid
 from django.db.models import OuterRef, Subquery, Sum, Value, F
 from decimal import Decimal, ROUND_HALF_UP
 import math
-from .service import calculate_payment_amounts, generate_transaction_reference
-
+from .service import calculate_payment_amounts, save_unique_reference
 import requests
-from .services.moniepoint import moniepoint_push_payment
-from .services.opay import opay_push_and_wait      # When ready
-from .services.palmpay import palmpay_push_and_wait    # When ready
-from .utils import check_squad_transaction_status, create_ledger_entry, process_invoice_payment_status, process_squad_payment_status
-
-
-logger = logging.getLogger(__name__)
 import time
 import json
 import logging
-from django.db import transaction
-from django.shortcuts import get_object_or_404
 from django.http import JsonResponse, HttpResponseBadRequest
-from django.views.decorators.csrf import csrf_exempt
-from rest_framework.views import APIView
-
 from orders.models import OrderBatch
 from orders.models import CheckoutSession
-from .service import verify_vpay_webhook
+from django.db import transaction, IntegrityError
+import redis
+from django.http import HttpResponse
+from django.views.decorators.http import require_POST
+from django.urls import reverse
+import math # Ensure this is imported if used elsewhere
+from .utils import (
+    check_squad_transaction_status, create_ledger_entry, 
+    process_invoice_payment_status, process_squad_payment_status
+)
+
 
 logger = logging.getLogger(__name__)
-
-from django.db import transaction, IntegrityError
-
-import redis
 redis_client = redis.Redis.from_url(settings.REDIS_URL)
-
-from django.http import HttpResponse
-from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
-from .utils import check_squad_transaction_status
-from django.urls import reverse
-
-
-
-
-def save_unique_reference(session=None, invoice=None, max_retries=3):
-    """Save session or invoice with retry on transaction_reference collision."""
-    for attempt in range(max_retries):
-        # 👇 transaction.atomic() inside the loop is perfect
-        with transaction.atomic():
-            try:
-                if session:
-                    session.transaction_reference = generate_transaction_reference(session.session_id)
-                    session.save(update_fields=['transaction_reference'])
-                    return session
-                elif invoice:
-                    invoice.transaction_ref = generate_transaction_reference(invoice.invoice_id)
-                    invoice.save(update_fields=['transaction_ref'])
-                    return invoice
-            except IntegrityError:
-                if attempt == max_retries - 1:
-                    raise
-                continue
-                
-    return session or invoice # 👈 Safe fallback return
-
-import math # Ensure this is imported if used elsewhere
-
-
 
 def dine_in_paymentview(request, restaurant_id, session_id, platform):
     """
@@ -838,6 +787,7 @@ def delivery_receipt_view(request, restaurant_id, platform, session_id):
         'transfer_fee': amounts['transfer_fee'],  # The 0.25% bank fee
     }
     return render(request, 'restaurant/delivery_receipt.html', context)
+
 
 class HandlePaymentSelection(APIView):
 
