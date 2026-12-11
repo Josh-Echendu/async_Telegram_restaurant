@@ -187,6 +187,7 @@ TRANSACTION_TYPE = (
     ('transfer', 'Bank Transfer'),
 )
 
+
 class CheckoutSession(models.Model):
     from restaurants.models import DineInOTPSession
 

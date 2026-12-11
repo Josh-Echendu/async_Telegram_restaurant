@@ -81,10 +81,11 @@ def process_squad_payment_status(session, squad_status, amount_received=None, we
     if webhook_payload:
         session.webhook_payload = webhook_payload
 
+    now = timezone.now()
     if squad_status == 'success':
         session.payment_status = 'paid'
         session.payment_in_progress = False
-        session.paid_at = timezone.now()
+        session.paid_at = now
         
         if amount_received:
             session.amount_received = Decimal(str(amount_received))
@@ -112,7 +113,8 @@ def process_squad_payment_status(session, squad_status, amount_received=None, we
         if session.service_mode == 'dine_in' and session.dine_session:
             # 1. Expire the dine-in session
             session.dine_session.status = 'expired'
-            session.dine_session.save(update_fields=['status'])
+            session.dine_session.closed_at = now
+            session.dine_session.save(update_fields=['status', 'closed_at'])
 
             # 2. Fetch participants
             participants = list(

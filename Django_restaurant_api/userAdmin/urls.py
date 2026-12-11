@@ -7,7 +7,7 @@ from .views import (change_order_status, categories, add_category, disconnect_te
                     metaoauthhandshake_api_view, update_account_settings,
                     update_business_settings, update_operations_settings, update_bank_settings,
                     update_bot_settings, toggle_shop_status, invite_manager, remove_manager, verify_bank_account, verify_bot_token, 
-                    billing_settings_view
+                    billing_settings_view, cancel_dine_in_session
                     
 )
 
@@ -37,9 +37,6 @@ urlpatterns = [
     path("orders/dine-in/<str:session_id>/", dine_in_order_details, name="dine-in-order-details"),
     path("orders/delivery/<str:session_id>/", delivery_order_details, name="delivery-order-details"),
 
-
-    path("pos-config/", pos_config, name="pos-config"),
-
     path('invite-manager/', invite_manager, name='invite-manager'),
     path('api/billing', billing_settings_view, name='billing'),
     path('remove-manager/<int:membership_id>/', remove_manager, name='remove-manager'),
@@ -59,6 +56,9 @@ urlpatterns = [
     path('settings/verify-bot-token/', verify_bot_token, name='verify-bot-token'),
     path('settings/telegram-callback/', settings_telegram_callback, name='settings-telegram-callback'),
     path('settings/disconnect-telegram/', disconnect_telegram, name='disconnect-telegram'),
+
+
+    path('cancel-session/', cancel_dine_in_session, name='cancel-dine-in-session'),
 
 
     # meta callback

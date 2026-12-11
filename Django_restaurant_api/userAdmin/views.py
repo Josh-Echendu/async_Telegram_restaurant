@@ -22,7 +22,11 @@ from .decorators import admin_required, owner_required
 from django.views.decorators.http import require_POST
 
 from django.core.exceptions import PermissionDenied
-from restaurants.models import Restaurant, RestaurantDeliveryOpeningHours, RestaurantMembership
+
+from restaurants.models import (
+    Restaurant, RestaurantDeliveryOpeningHours, 
+    RestaurantMembership, AuditLog, DineInOTPSession, DineInSessionParticipant
+)
 from django.views.decorators.http import require_POST
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.http import JsonResponse
@@ -53,33 +57,31 @@ logger = logging.getLogger(__name__)
 
 
 
-def get_admin_restaurant(request, restaurant_id=None):
+def get_admin_restaurant(request):
     """
-    Production: Get the restaurant attached to the logged-in user.
+    Get the active RestaurantMembership for the logged-in user.
+    Returns the membership object.
     """
-    # 1. Look up the user's active membership in the database
     membership = RestaurantMembership.objects.filter(
         user=request.user,
         is_active=True,
-        role__in=['owner', 'manager'],  # Only owners and managers can access
+        role__in=['owner', 'manager'],
     ).select_related('restaurant').first()
 
-    # 2. If no membership exists, block them
     if not membership:
         raise PermissionDenied("You do not have an active restaurant.")
 
-    # 3. Save it to the session (just in case other parts of your code need it)
     request.session['restaurant_id'] = membership.restaurant.rid
+    return membership
 
-    # 4. Return the restaurant!
-    return membership.restaurant
 
 
 @never_cache
 @admin_required
 @owner_required
 def invite_manager(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
     if restaurant.service_mode != 'dine_in':
         messages.error(request, "Only dine-in restaurants can invite managers.")
@@ -169,7 +171,8 @@ def dashboard(request, restaurant_id=None):
     - Validate that logged-in admin owns the restaurant.
     """
 
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
     # 5️⃣ All-time revenue (paid only)
     revenue = (
@@ -259,8 +262,10 @@ def dashboard(request, restaurant_id=None):
 
 @admin_required 
 def products(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
+    
     products_list = Product.objects.filter(restaurant=restaurant).order_by('-id')
     
     # Filter by stock status
@@ -283,8 +288,10 @@ def products(request, restaurant_id=None):
 @admin_required
 @owner_required
 def add_product(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
+    
     if request.method == "POST":
         form = AddProductForm(request.POST, request.FILES, restaurant=restaurant)
         if form.is_valid():
@@ -301,8 +308,10 @@ def add_product(request, restaurant_id=None):
 
 @admin_required
 def edit_product(request, pid, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
+    
     product = get_object_or_404(
         Product,
         pid=pid,
@@ -359,9 +368,10 @@ def edit_product(request, pid, restaurant_id=None):
 @admin_required
 @owner_required
 def add_category(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    business_type = restaurant.business_type  # 'restaurant', 'vendor', or 'hotel'
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
+    
     if request.method == 'POST':
         form = AddCategoryForm(
             request.POST,
@@ -388,7 +398,9 @@ def add_category(request, restaurant_id=None):
 
 @admin_required
 def categories(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     categories_list = Category.objects.filter(restaurant=restaurant).order_by('title')
     paginator = Paginator(categories_list, 5)
     page = request.GET.get('page')
@@ -399,8 +411,10 @@ def categories(request, restaurant_id=None):
 @admin_required
 @owner_required
 def edit_category(request, cid, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
+    
     category = get_object_or_404(
         Category,
         cid=cid,
@@ -438,7 +452,9 @@ def edit_category(request, cid, restaurant_id=None):
     
 @owner_required
 def delete_category(request, cid, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     category = get_object_or_404(Category, cid=cid, restaurant=restaurant)
     category.delete()
     return redirect ("useradmin:dashboard-categories")
@@ -448,7 +464,9 @@ def delete_category(request, cid, restaurant_id=None):
 @require_POST
 @owner_required
 def delete_product(request, pid, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     product = get_object_or_404(Product, pid=pid, restaurant=restaurant)
     product.delete()
     return redirect ("useradmin:dashboard-products")
@@ -456,7 +474,9 @@ def delete_product(request, pid, restaurant_id=None):
 
 
 def toggle_product_active(request, pid, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     if request.method == 'POST':
         product = get_object_or_404(Product, pid=pid, restaurant=restaurant)
         
@@ -523,8 +543,10 @@ def toggle_product_active(request, pid, restaurant_id=None):
 
 @admin_required
 def dine_in_orders(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
+        
     batch_total_subquery = (
         OrderBatch.objects
         .filter(checkout_session=OuterRef('pk'))
@@ -647,8 +669,9 @@ def dine_in_orders(request, restaurant_id=None):
 
 @admin_required
 def delivery_orders(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+        
     sessions = (
         CheckoutSession.objects
         .select_related('restaurant', 'telegram_user')
@@ -737,8 +760,9 @@ def delivery_orders(request, restaurant_id=None):
 
 @admin_required
 def dine_in_order_details(request, session_id, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+        
     session = get_object_or_404(
         CheckoutSession.objects
         .select_related('telegram_user', 'restaurant', 'dine_session', 'dine_session__user')
@@ -832,8 +856,9 @@ def dine_in_order_details(request, session_id, restaurant_id=None):
 
 @admin_required
 def delivery_order_details(request, session_id, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     session = get_object_or_404(
         CheckoutSession.objects
         .select_related('telegram_user', 'restaurant')
@@ -866,13 +891,6 @@ def delivery_order_details(request, session_id, restaurant_id=None):
 
 
 
-
-@admin_required
-@owner_required
-def pos_config(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    return render(request, 'useradmin/pos_config.html', {'restaurant': restaurant})
-
 # Bot: "Order confirmed! 🍽️
 #       Jollof Rice - ₦2,000
 #       Chicken - ₦1,500
@@ -890,7 +908,8 @@ def pos_config(request, restaurant_id=None):
 @admin_required
 @owner_required
 def shop_settings(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
     app_id = settings.META_APP_ID
     app_config = settings.META_CONFIG_ID
@@ -908,8 +927,9 @@ def shop_settings(request, restaurant_id=None):
 @owner_required
 @transaction.atomic
 def update_account_settings(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     first_name = request.POST.get('first_name')
     last_name = request.POST.get('last_name')
     phone_number = request.POST.get('phone_number')
@@ -937,8 +957,9 @@ def update_account_settings(request, restaurant_id=None):
 @require_POST
 @owner_required
 def update_business_settings(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     name = request.POST.get('name')
     description = request.POST.get('description')
     state = request.POST.get('state')
@@ -1019,7 +1040,8 @@ def update_business_settings(request, restaurant_id=None):
 @require_POST
 @transaction.atomic
 def update_operations_settings(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
     # ── Business type: only settable once, during onboarding ──
     posted_business_type = (request.POST.get('business_type') or '').strip().lower()
@@ -1140,8 +1162,9 @@ def verify_bank_account(request):
 @transaction.atomic
 @owner_required
 def update_bank_settings(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     bank_account_name = request.POST.get('bank_account_name')
     bank_account_number = request.POST.get('bank_account_number')
     bank_name = request.POST.get('bank_name')
@@ -1171,8 +1194,9 @@ def update_bank_settings(request, restaurant_id=None):
 @transaction.atomic
 @owner_required
 def toggle_shop_status(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     is_accepting_orders = request.POST.get('is_accepting_orders') == 'true'
     print("is_accepting_orders: ", is_accepting_orders)
     restaurant.is_accepting_orders = is_accepting_orders
@@ -1238,7 +1262,9 @@ def settings_telegram_callback(request):
     username = data.get('username', data.get('first_name'))
 
     # 4. Find the restaurant and save
-    restaurant = get_admin_restaurant(request)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+    
     if restaurant:
 
         restaurant.owner_telegram_id = telegram_id
@@ -1263,8 +1289,9 @@ from django.views.decorators.http import require_GET
 def disconnect_telegram(request):
     
     # Find the restaurant for the current logged-in owner
-    restaurant = get_admin_restaurant(request)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     if restaurant:
         restaurant.owner_telegram_username = None
         restaurant.owner_telegram_id = None
@@ -1278,7 +1305,9 @@ def disconnect_telegram(request):
 @transaction.atomic
 @owner_required
 def update_bot_settings(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+    
     bot_token = request.POST.get('bot_token')
     
     if not bot_token:
@@ -1322,8 +1351,9 @@ def update_bot_settings(request, restaurant_id=None):
 @admin_required
 @owner_required
 def billing_settings_view(request):
-    restaurant = get_admin_restaurant(request)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     # ✅ Find any pending or overdue invoice
     active_invoice = AuditInvoice.objects.filter(
         restaurant=restaurant,
@@ -1384,6 +1414,318 @@ def queue_telegram_setup(restaurant, dine_id, delivery_id):
     except Exception as e:
         logger.error(f"Failed to queue Telegram setup for {restaurant.name}: {e}")
         raise  # Re-raise so the view knows it failed!
+
+
+
+
+@csrf_protect
+@require_POST
+@transaction.atomic
+@admin_required
+def cancel_dine_in_session(request):
+    """
+    Traditional Django view to cancel a dine-in session.
+    Returns JSON responses for AJAX calls from the frontend.
+    """
+    try:
+        # ─── 1. GET MEMBERSHIP ───
+        membership = get_admin_restaurant(request)
+        if not membership:
+            return JsonResponse({"error": "No restaurant associated with this account."}, status=403)
+
+        restaurant = membership.restaurant
+
+        # ─── 2. PARSE REQUEST ───
+        if request.content_type == 'application/json':
+            data = json.loads(request.body)
+            session_id = data.get('session_id')
+            reason = data.get('reason', '').strip()
+        else:
+            session_id = request.POST.get('session_id')
+            reason = request.POST.get('reason', '').strip()
+
+        if not session_id:
+            return JsonResponse({"error": "Missing session_id."}, status=400)
+        if not reason:
+            return JsonResponse({"error": "A cancellation reason is mandatory."}, status=400)
+
+        # ─── 3. FETCH SESSION ───
+        try:
+            session = DineInOTPSession.objects.select_for_update().select_related('restaurant').get(
+                session_id=session_id,
+                restaurant=restaurant # 🔒 Scope to this restaurant
+            )
+        except DineInOTPSession.DoesNotExist:
+            return JsonResponse({"error": "Session not found or does not belong to your restaurant."}, status=404)
+
+        # ─── 4. STATE CHECKS ───
+        if session.status in ['cancelled', 'expired']:
+            return JsonResponse({"error": f"Cannot cancel a session that is already {session.status}."}, status=400)
+        
+        checkout_session = getattr(session, 'checkout_session', None)
+        if checkout_session and checkout_session.payment_status == 'paid':
+            return JsonResponse({"error": "Cannot cancel: Payment has already been completed."}, status=400)
+
+        # ─── 5. CAPTURE FRAUD SNAPSHOT ───
+        batches = []
+        total_ordered_value = Decimal('0.00')
+        
+        if checkout_session:
+            order_batches = OrderBatch.objects.filter(checkout_session=checkout_session)
+            for batch in order_batches:
+                batches.append({
+                    "batch_id": batch.bid,
+                    "status": batch.status,
+                    "total_price": str(batch.total_price)
+                })
+                total_ordered_value += batch.total_price
+
+        snapshot_data = {
+            "table_number": session.table_number,
+            "waiter_telegram_id": session.waiter_telegram_id,
+            "waiter_username": session.waiter_username,
+            "checkout_session_id": checkout_session.session_id if checkout_session else None,
+            "total_orders_value": float(total_ordered_value), # 👈 FIX: Cast to float for JSON
+            "order_batches": batches
+        }
+
+        # ─── 6. PROCESS CANCELLATION ───
+        session.status = 'cancelled'
+        session.cancelled_by = membership
+        session.cancellation_reason = reason
+        session.cancelled_at = timezone.now()
+        session.save(update_fields=[
+            'status', 'cancelled_by', 
+            'cancellation_reason', 'cancelled_at'
+        ])
+
+        if checkout_session:
+            checkout_session.is_active = False
+            checkout_session.payment_in_progress = False
+            checkout_session.save(update_fields=['is_active', 'payment_in_progress'])
+
+        session.participants.filter(status='accepted').update(
+            status='removed', 
+            removed_at=timezone.now()
+        )
+
+        # ─── 7. IMMUTABLE AUDIT LOG ───
+        AuditLog.objects.create(
+            session=session,
+            action='CANCELLED',
+            performed_by=membership,
+            snapshot_data=snapshot_data,
+            reason=reason
+        )
+
+        # ─── 8. RESPONSE ───
+        fraud_flag = "SUSPICIOUS" if total_ordered_value > 0 else "NORMAL"
+        
+        # 👈 FIX: Use get_full_name() instead of email
+        logger.info(
+            f"Session {session_id} cancelled by {request.user.get_full_name()} ({membership.role}). "
+            f"Reason: {reason}. Flag: {fraud_flag}. Value: ₦{total_ordered_value:,.2f}"
+        )
+
+        return JsonResponse({
+            "success": True,
+            "message": "Table session cancelled successfully.",
+            "fraud_flag": fraud_flag,
+            "total_orders_value": float(total_ordered_value) # 👈 FIX: Cast to float
+        }, status=200)
+
+    except Exception as e:
+        logger.exception(f"Unexpected error in cancellation view: {e}")
+        return JsonResponse({"error": "Internal server error."}, status=500)
+
+
+
+
+from django.shortcuts import render
+from django.db.models import Sum
+from django.utils import timezone
+from orders.models import DineInOTPSession, OrderBatch, AuditLog
+from .utils import get_admin_restaurant
+
+
+def _build_table_timeline(dine_session):
+    """
+    Helper function to build the chronological timeline for a single session.
+    Returns: (timeline_events, total_amount)
+    """
+    events = []
+    total_amount = 0
+
+    # 1. Table Opened
+    events.append({
+        "time": dine_session.created_at,
+        "title": "Table Opened",
+        "description": f"Waiter: {dine_session.waiter_username}",
+        "icon": "🪑",
+        "is_alert": False
+    })
+
+    # 2. Participants Joined
+    for p in dine_session.participants.all():
+
+        # Fallback to user ID if username is missing
+        username = p.user.username or p.user.first_name or "Unknown User"
+        events.append({
+            "time": p.requested_at,
+            "title": f"{username} joined",
+            "description": "Participant connected to table",
+            "icon": "👥",
+            "is_alert": False
+        })
+
+    # 3. Orders & Total Amount Calculation
+    if hasattr(dine_session, 'checkout_session') and dine_session.checkout_session:
+
+        batches = dine_session.checkout_session.session_batches.all()
+
+        for batch in batches:
+            total_amount += batch.total_price
+            events.append({
+                "time": batch.date_created,
+                "title": f"Order #{batch.bid} Sent",
+                "description": f"Amount: ₦{batch.total_price:,.2f} | Status: {batch.status}",
+                "icon": "📝",
+                "is_alert": False
+            })
+
+        # 4. Payments (Webhook received)
+        if dine_session.checkout_session.paid_at:
+            events.append({
+                "time": dine_session.checkout_session.paid_at,
+                "title": "Webhook Payment Received",
+                # get_transaction_type_display() extracts the human readable format transaction_type
+                "description": f"Method: {dine_session.checkout_session.get_transaction_type_display() or 'Transfer'}",
+                "icon": "✅",
+                "is_alert": False
+            })
+
+    # 5. Audit Logs (Cancellations / Manual Waiter/Manager Actions)
+    for log in dine_session.audit_logs.all():
+        
+        # Determine if this specific log is an alert
+        is_alert = (log.action == 'CANCELLED' and total_amount > 0)
+        
+        # Get the name of the person who performed the action
+        performer_name = "System"
+        
+        if log.performed_by:
+            if log.performed_by.user:
+                performer_name = log.performed_by.user.get_full_name() or log.performed_by.user.email
+
+        events.append({
+            "time": log.created_at,
+            "title": f"{log.get_action_display()}",
+            "description": f"By {performer_name} | Reason: {log.reason}",
+            "icon": "🚨",
+            "is_alert": is_alert
+        })
+
+    # Sort chronologically
+    events.sort(key=lambda x: x["time"])
+    
+    return events, total_amount
+
+
+def audit_dashboard_view(request):
+    # ─── 1. GET RESTAURANT ───
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+    today = timezone.now().date()
+
+    # ─── 2. KPI AGGREGATIONS ───
+    # We query OrderBatch directly, filtering by paid status and today's date
+    base_batch_query = OrderBatch.objects.filter(
+        restaurant=restaurant,
+        date_created__date=today,
+        checkout_session__payment_status='paid'
+    )
+
+    total_revenue = base_batch_query.aggregate(Sum('total_price'))['total_price__sum'] or 0
+    
+    total_cash_pos = base_batch_query.filter(
+        checkout_session__transaction_type__in=['cash', 'pos']
+    ).aggregate(Sum('total_price'))['total_price__sum'] or 0
+    
+    total_transfer = base_batch_query.filter(
+        checkout_session__transaction_type='transfer'
+    ).aggregate(Sum('total_price'))['total_price__sum'] or 0
+
+    # ─── 3. SESSIONS & FRAUD DETECTION ───
+    dine_sessions_today = DineInOTPSession.objects.filter(
+        restaurant=restaurant, 
+        created_at__date=today
+    ).select_related(
+        'checkout_session', 
+        'cancelled_by', 
+        'cancelled_by__user', 
+        'cancelled_by__customer_user'
+    ).prefetch_related(
+        'participants', 
+        'participants__user',
+        'audit_logs',
+        'audit_logs__performed_by',
+        'audit_logs__performed_by__user',
+        'audit_logs__performed_by__customer_user',
+        'checkout_session__session_batches'
+    )
+
+    dine_sessions_data = []
+    suspicious_count = 0
+
+    for dine_session in dine_sessions_today:
+
+        # Build the timeline and calculate total amount
+        timeline, total_amount = _build_table_timeline(dine_session)
+
+        # Determine the global fraud flag for the session row
+        fraud_flag = "NORMAL"
+        
+        # If the session was cancelled but has orders, it is CRITICAL
+        if dine_session.status == 'cancelled' and total_amount > 0:
+            fraud_flag = "CRITICAL"
+            suspicious_count += 1
+            
+        # If there is a manual payment audit log, flag as SUSPICIOUS
+        elif dine_session.audit_logs.filter(action='MANUAL_PAID').exists():
+            fraud_flag = "SUSPICIOUS"
+
+        dine_sessions_data.append({
+            "id": dine_session.session_id,
+            "table_number": dine_session.table_number,
+            "waiter_name": dine_session.waiter_username,
+            "opened_at": dine_session.created_at,
+            "closed_at": dine_session.closed_at,
+            "status": dine_session.status,
+            "amount": total_amount,
+            "fraud_flag": fraud_flag,
+            "timeline": timeline
+        })
+
+    # ─── 4. LEADERBOARD (Mockup) ───
+    # Note: In a real production environment, you should aggregate this using the ORM.
+    leaderboard = [
+        {"name": "John Doe", "orders_count": 50, "shrinkage": 15, "unaccounted_value": 50000},
+        {"name": "Sarah Jane", "orders_count": 40, "shrinkage": 1, "unaccounted_value": 2000},
+    ]
+
+    # ─── 5. CONTEXT ───
+    context = {
+        "total_revenue": total_revenue,
+        "total_cash_pos": total_cash_pos,
+        "total_transfer": total_transfer,
+        "suspicious_count": suspicious_count,
+        "sessions": dine_sessions_data,
+        "leaderboard": leaderboard,
+    }
+
+    return render(request, 'useradmin/audit_dashboard.html', context)
+
+
 
 class MetaOauthHandshakeView(APIView):
 
@@ -1475,7 +1817,8 @@ metaoauthhandshake_api_view = MetaOauthHandshakeView.as_view()
 @transaction.atomic
 def change_order_status(request, bid, restaurant_id=None):
 
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
     if request.method == "POST":
         order = get_object_or_404(
@@ -1505,7 +1848,8 @@ def change_order_status(request, bid, restaurant_id=None):
 @admin_required
 @owner_required
 def delivery_hours(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
 
     # Block non-delivery restaurants
     if restaurant.business_type not in ('restaurant', 'vendor'):
@@ -1544,8 +1888,9 @@ def delivery_hours(request, restaurant_id=None):
 @admin_required
 @owner_required
 def update_delivery_hours(request, restaurant_id=None):
-    restaurant = get_admin_restaurant(request, restaurant_id)
-    
+    membership = get_admin_restaurant(request)
+    restaurant = membership.restaurant
+
     day = int(request.POST.get('day_of_week'))
     open_time = request.POST.get('open_time') or None
     close_time = request.POST.get('close_time') or None

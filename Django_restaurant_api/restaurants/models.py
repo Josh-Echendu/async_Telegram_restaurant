@@ -570,7 +570,7 @@ class DineInOTPSession(models.Model):
         ('pending', 'Waiting for waiter'),
         ('verified', 'Customer verified'),
         ('expired', 'Expired'),
-        ('cancelled', 'Cancelled by waiter'),
+        ('cancelled', 'Cancelled by Manager/Owner'),
     )
 
     # Core fields
@@ -603,11 +603,25 @@ class DineInOTPSession(models.Model):
     # Timestamps & status
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
     verified_at = models.DateTimeField(null=True, blank=True)
     
     # Idempotency & security
     retry_count = models.PositiveSmallIntegerField(default=0)
     max_retries = models.PositiveSmallIntegerField(default=3)
+
+    # 👇 NEW: Cancellation Tracking For Manager/Owner
+    cancelled_by = models.ForeignKey(
+        'RestaurantMembership', # Assuming it's in the same app, otherwise 'restaurants.RestaurantMembership'
+        on_delete=models.PROTECT, 
+        null=True, 
+        blank=True,
+        related_name='cancelled_sessions',
+        help_text="The owner or manager who cancelled this table session."
+    )
+    cancellation_reason = models.TextField(null=True, blank=True, help_text="Mandatory reason for cancellation")
+    cancelled_at = models.DateTimeField(null=True, blank=True, help_text="Exact time of cancellation")
+
     
     class Meta:
         
@@ -750,6 +764,55 @@ class DineInSessionParticipant(models.Model):
         self.removed_at = timezone.now()
         self.save(update_fields=['status', 'removed_at'])
 
+
+
+class AuditLog(models.Model):
+    """
+    Immutable ledger of all manual overrides and sensitive actions.
+    """
+    ACTION_CHOICES = (
+        ('CANCELLED', 'Session Cancelled'),
+        ('MANUAL_PAID', 'Marked as Paid (Cash/POS)'),
+        ('TABLE_CHANGED', 'Table Number Changed'),
+    )
+
+    dine_session = models.ForeignKey(
+        'restaurants.DineInOTPSession', 
+        on_delete=models.CASCADE, 
+        related_name='audit_logs',
+        db_index=True
+    )
+    
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES, db_index=True)
+    
+    # 👇 THE FIX: Just link to the membership!
+    performed_by = models.ForeignKey(
+        'restaurants.RestaurantMembership',
+        on_delete=models.PROTECT, # Prevents deleting the staff member to hide tracks
+        related_name='audit_logs',
+        null=True, 
+        blank=True,
+        help_text="The staff membership (Owner, Manager, or Waiter) who performed the action."
+    )
+    
+    # What was the state of the world at that exact moment?
+    snapshot_data = models.JSONField(default=dict)
+    reason = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['session', 'action']),
+            models.Index(fields=['performed_by', 'action']),
+        ]
+
+    def __str__(self):
+        name = self.performed_by.user.get_full_name() if self.performed_by.role == 'owner' else (self.performed_by.user.first_name or self.performed_by.user.username)
+        return f"{self.action} on {self.session.session_id} by {name}"
+
+
+    
 
 
 # 💬 IF YOU WANT NEXT

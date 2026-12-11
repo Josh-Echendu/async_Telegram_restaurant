@@ -57,87 +57,6 @@ What's the next step? Do you want to build the **Reconciliation Dashboard API** 
 
 
 
-WHAT DOES THIS MEAN:
-    The Monthly Invoice: For the Cash and POS orders, you generate an invoice at the end of the month for the remaining 1%.
-
-    The "Minimum Retainer": To protect yourself, you add a small base fee (e.g., ₦25,000/month) to cover your server costs, but you credit that ₦25,000 against their 1% bill.
-
-
-MEANING:
-
-    Let’s break these two concepts down using a real-world Fine Dining example. 
-
-    Imagine you onboard a high-end restaurant called "The Golden Spoon." They do ₦5,000,000 in sales every month. 
-
-    Here is exactly how the **Monthly Invoice** and the **Minimum Retainer** work together to protect you and make the offer irresistible to them.
-
-    ---
-
-    ### 1. The Monthly Invoice (Handling the Cash/POS)
-    Because you only hold the Bank Transfer money in your Squad account, you cannot instantly deduct your 1% fee from Cash or POS orders. 
-
-    **How it works:**
-    At the end of every month (e.g., the 1st of the next month), your system runs a report:
-    *   **Total Bank Transfers:** ₦2,000,000. (You already auto-deducted your 1% = ₦20,000 from this when you disbursed funds).
-    *   **Total Cash & POS logged on the bot:** ₦3,000,000.
-    *   **Your 1% Audit Fee on Cash/POS:** ₦30,000.
-
-    Your system generates an invoice and sends it to the restaurant owner via WhatsApp/Email: *"Your fraud-audit fee for the ₦3M processed via Cash/POS is ₦30,000. Please transfer to our account."*
-
-    **The Enforcement (The "Gotcha"):**
-    If they don't pay the invoice within 7 days, **your system automatically locks their bot.** Customers can't order, and the kitchen display stops receiving tickets. It forces them to pay. You are the SaaS provider; if they don't pay their bill, you turn off the service. 
-
-    ---
-
-    ### 2. The Minimum Retainer (The ₦25,000 Base Fee)
-    Here is the problem with charging *strictly* 1%: 
-    What if the restaurant has a terrible month (e.g., December holidays, they close for 2 weeks, or there's a bad storm)? Their sales drop to ₦1,000,000. Your 1% fee is only ₦10,000. That barely covers your server costs, database hosting, and the time you spend managing their account.
-
-    **How the Retainer works (The Credit System):**
-    You tell them: *"Our premium fraud-protection service has a minimum monthly retainer of ₦25,000. However, we **credit** this ₦25,000 against your 1% fee."*
-
-    Here is how the math plays out:
-
-    **Scenario A: The Good Month (₦5,000,000 in sales)**
-    *   Total 1% Fee = ₦50,000.
-    *   Minimum Retainer = ₦25,000.
-    *   **What they pay:** ₦50,000. (The ₦25,000 retainer is absorbed into the ₦50,000. They just pay the ₦50k).
-
-    **Scenario B: The Terrible Month (₦1,000,000 in sales)**
-    *   Total 1% Fee = ₦10,000.
-    *   Minimum Retainer = ₦25,000.
-    *   **What they pay:** ₦25,000. (Because the 1% fee didn't reach the minimum, they just pay the base floor).
-
-    ### Why is this a genius business move?
-    1. **It guarantees your baseline cash flow:** No matter how slow the restaurant is, you always make at least ₦25,000 per month per client. If you have 100 restaurants, that’s **₦2.5M guaranteed every month** just to keep the lights on.
-    2. **It sounds fair to the owner:** You aren't stealing from them. You are saying, *"If you make a lot of money, I take 1%. If you have a bad month, I only charge you a small fee to keep the software running."* It positions you as a partner, not a leech.
-    3. **It covers your Squad/AWS bills:** As a startup, you cannot afford to have a client pay you ₦3,000 for the month. You would go out of business.
-
-    ### How the Cron Job handles this:
-    When your 6 AM daily disbursement runs:
-    *   It calculates the Bank Transfer 1% and deducts it automatically.
-    *   At the end of the month, the cron job runs a **Billing Task**:
-        1. It calculates the total 1% fee owed across all payment methods.
-        2. It checks: `Is this total > ₦25,000?`
-        3. If **NO**, it bills the restaurant the ₦25,000 minimum.
-        4. If **YES**, it bills the restaurant the exact 1% fee (after subtracting the auto-deducted Bank Transfer portion).
-
-    This hybrid model gives you the massive upside of the 1% (which yields the most money in the long run) while the retainer acts as a safety net so you never operate at a loss. 
-
-    Does this make sense for the business logic? If so, we can build the database structure to track exactly how much is deducted from transfers vs. how much is invoiced for cash/POS.
-
-
-
-The Ultimate Hybrid Model (The Winner)
-This is how you package it to yield the most money while keeping the restaurant happy:
-
-The "Audit Fee" (1% GMV): You charge 1% on everything (Cash, POS, and Transfer).
-
-The Deduction: For the Bank Transfers, you automatically deduct the 1% before disbursing.
-
-The Monthly Invoice: For the Cash and POS orders, you generate an invoice at the end of the month for the remaining 1%.
-
-The "Minimum Retainer": To protect yourself, you add a small base fee (e.g., ₦25,000/month) to cover your server costs, but you credit that ₦25,000 against their 1% bill.
 
 
 
@@ -145,101 +64,279 @@ The "Minimum Retainer": To protect yourself, you add a small base fee (e.g., ₦
 
 
 
-
-
-
-
-Email/TELEGRAM:
-On the 1st of the month, you generate the invoice for the Cash/POS fees + the Retainer shortfall.
-You send them a message: "Please click this link to pay your monthly audit invoice of ₦30,000."
-They open the link, see the exact breakdown (e.g., 10k for Cash, 10k for POS, 10k retainer top-up), and they pay it via a standard checkout page
-
-
-# Telegram:
-Day 1 (The Invoice): Automated message via WhatsApp/Telegram. "Hello [Restaurant Name], your audit invoice for [Month] is ready. Total due: ₦X. You have 7 days to settle."
-
-Day 3 (The Friendly Nudge): "Hi [Owner], just a quick reminder that your invoice for [Month] is due in 4 days. Please settle to avoid service interruption."
-
-Day 5 (The Final Warning): "⚠️ FINAL NOTICE: Your invoice is due in 2 days. If unpaid by midnight on the 8th, your WhatsApp/Telegram bot will be temporarily disabled."
-
-Day 7 (The Last Chance): "🚨 [Restaurant Name], your bot will be locked at 8 AM tomorrow. Pay now to keep receiving orders."
-
-
-# HardLock:
-Hard Lock: (What we discussed earlier) The bot completely stops taking orders.
-
-
-
-
-# The 24-Hour Delay Rule: Do not send money to restaurants instantly. Let the money sit in your Squad account for 24 to 48 hours. This gives you a buffer window to catch any immediate disputes or refund requests before the money leaves your hands.
 
 # Keep a 5% Rollover: When you calculate what to pay a restaurant, hold back 5% of their earnings. If they earned ₦100,000, pay them ₦95,000. Keep the ₦5,000 in your platform account. This acts as your mini-reserve for chargebacks without you having to build a complex escrow system.
-
-# The Daily Celery Cron Job: Just like your reconcile_pending_payments, write ONE simple Celery task that runs at 2:00 AM every day. It loops through all restaurants, sums up their paid orders from yesterday, subtracts your platform fee and the 5% holdback, and calls the Squad Transfer API.
-
 # Manual Override: Build a simple button in your Django Admin that says "Force Payout". If the Celery job fails, or a restaurant is screaming on WhatsApp, you can log in, click the button, and send the money manually.
 
 
 
 
 
+UPDATE:
+
+
+This is a **brilliant** shift. Because we've made the system **immutable** (no one can edit or delete), any "missing money" must show up somewhere in the data. We don't need a forensic accountant — we need a detective dashboard.
+
+Here is the complete business logic for the **Restaurant Audit Dashboard**.
+
+---
+
+### 1. The Immutable Rules (The Foundation)
+
+Since you've confirmed **nobody** can edit or delete data, here is what that means:
+*   **Waiters can't cover their tracks** by deleting an order. If they sent food to the kitchen, the `OrderBatch` record exists forever.
+*   **The only escape hatch** is `Cancelled`, and the system will treat every cancellation with suspicion (colored yellow or red).
+*   **The Audit Log** must track **WHO** clicked "Cancel" and **WHEN**. If a manager cancels and later claims they didn't, the log proves otherwise.
+
+---
+
+### 2. The New Model Fields Needed (Business View)
+
+We need to add three fields to `DineInOTPSession`:
+*   **`cancelled_by`**: The Telegram ID of the owner/manager who clicked cancel.
+*   **`cancellation_reason`**: A mandatory text field (e.g., "Customer left before food", "Wrong table opened").
+*   **`cancelled_at`**: The exact timestamp.
+
+We also need a separate **`AuditLog`** table that tracks:
+*   Who manually marked a table as "Paid by Cash/POS" (from `SavePosCashAPIView`).
+*   Who cancelled a table.
+*   When the action happened.
+
+---
+
+### 3. The Detection Rules (The "Fraud Flags")
+
+Every Table Session on the dashboard will be scored and color-coded. Here are the four red flags.
+
+#### 🚩 Flag 1: Cancelled with Orders
+*   **Condition:** `DineInOTPSession.status == 'cancelled'` AND `OrderBatch.count > 0`
+*   **What it means:** The waiter opened the table, took an order, sent it to the kitchen, and then cancelled the table. Where is the food? Where is the money?
+*   **Color:** 🔴 **Red (Suspicious)**
+*   **Owner Action:** Check CCTV at the cancellation timestamp.
+
+#### 🚩 Flag 2: Cancelled AFTER Food Was Served
+*   **Condition:** `status == 'cancelled'` AND the `OrderBatch.status` is `delivered` or `completed`
+*   **What it means:** The food was physically eaten. The customer paid cash or POS. Then the table was cancelled to hide the money.
+*   **Color:** 🔴 **Critical (Almost certainly fraud)**
+*   **Owner Action:** CCTV at the time the order was marked delivered.
+
+#### 🚩 Flag 3: Ghost Session (Cancelled with NO Orders)
+*   **Condition:** `status == 'cancelled'` AND `OrderBatch.count == 0`
+*   **What it means:** This is the "legit" cancellation. The waiter opened the wrong table, realized immediately, and cancelled it. No food was ordered. No money was taken.
+*   **Color:** 🟢 **Green (Normal)**
+*   **Owner Action:** Nothing. It's harmless.
+
+#### 🚩 Flag 4: Suspicious "Manual Payment"
+*   **Condition:** The waiter clicked "Paid by Cash" on the `SavePosCashAPIView` within 5 minutes of the customer hitting "Pay with Transfer" on the bot.
+*   **What it means:** The customer was ready to send money to your Squad account. The waiter stepped in, gave them a personal account number, collected the cash, and marked it manually.
+*   **Color:** 🟡 **Yellow (Needs Investigation)**
+*   **Owner Action:** Look at the timeline. Did the customer tap "Pay" on the bot before or after the waiter marked it as Cash?
+
+---
+
+### 4. The Timeline (For CCTV Sync)
+
+Every Table Session on the dashboard has a **"View Timeline"** button. When clicked, it shows a vertical timeline of everything that happened on that table:
+
+```
+[ Table 7 - Waiter: John Doe - Status: CANCELLED 🔴 ]
+
+2:45 PM  🪑 Table opened by Waiter John Doe
+2:50 PM  📝 Order #1 sent to kitchen (₦45,000 - 4 items)
+3:00 PM  🍽️ Order #1 marked DELIVERED to customer
+3:15 PM  💰 Customer clicked "Pay with Transfer" on the bot
+3:18 PM  ❌ Waiter clicked "Paid by Cash" (₦45,000)
+3:45 PM  🚫 Table Cancelled by Manager (Reason: "Customer left")
+```
+
+The owner sees this and immediately knows: **"The food was delivered, the customer tried to pay by transfer, but the waiter intercepted it and marked it cash, then cancelled the table. He stole ₦45,000."**
+
+They scrub the CCTV at **3:18 PM** and see the cash exchange.
+
+---
+
+### 5. The Waiter Leaderboard (The "Shrinkage Rate")
+
+This is the single most powerful feature for the owner. Every waiter gets a scorecard.
+
+| Waiter | Total Orders | Total Revenue | Cancelled Value | Shrinkage % |
+| :--- | :--- | :--- | :--- | :--- |
+| Sarah (Waitress) | 150 | ₦4,500,000 | ₦0 | **0%** ✅ |
+| Emeka | 200 | ₦6,000,000 | ₦90,000 | **1.5%** 🟢 |
+| Blessing | 180 | ₦5,200,000 | ₦120,000 | **2.3%** 🟡 |
+| **John Doe** | 220 | ₦7,000,000 | ₦1,050,000 | **15%** 🚨 |
+
+**How it's calculated:**
+`Shrinkage % = (Total value of cancelled orders with food served) / (Total value of all orders) × 100`
+
+When John Doe's shrinkage rate is 15% and everyone else is under 3%, the owner knows exactly who to fire.
+
+---
+
+### 6. The Dashboard Structure (What the Owner Sees)
+
+**Section A: Top KPI Cards**
+*   Total Revenue Today: ₦4,500,000
+*   Total Cash/POS Recorded: ₦2,200,000
+*   Total Transfer Recorded: ₦1,500,000
+*   **Suspicious Sessions Today: 7** 🔴
+
+**Section B: The Filter Bar**
+*   Date Range (Today, This Week, This Month, Custom)
+*   Waiter Filter (All, Sarah, John Doe, etc.)
+*   Status Filter (Paid, Cancelled, Expired, Suspicious)
+
+**Section C: The Table List**
+Every row shows: Table Number, Waiter, Amount Ordered, Payment Status, Time Opened, Time Closed, and a **Traffic Light** (🟢 🟡 🔴).
+
+When the owner clicks a row, the full timeline and CCTV timestamps expand below it.
+
+**Section D: The Leaderboard**
+A side panel showing the Top 5 Waiters by Shrinkage Rate (worst to best).
+
+---
+
+### 7. The Cancellation Flow (Who Can Cancel What)
+
+*   **Waiters CANNOT cancel any table.** They can only close it by marking it as paid.
+*   **Managers/Owners CAN cancel a table**, but a **Reason is mandatory**:
+    *   "Wrong table opened"
+    *   "Customer left before ordering"
+    *   "Customer left before food was served"
+    *   "System error"
+*   If they select anything other than "Wrong table opened" or "Customer left before ordering," and the table has orders, it is **immediately flagged as Suspicious**.
+*   Every cancellation is stamped with `cancelled_by` (the manager's Telegram ID) and `cancelled_at` (the timestamp).
+
+---
+
+### Summary of the Business Logic
+
+| Scenario | Detection | Color |
+| :--- | :--- | :--- |
+| Cancelled with zero orders | Normal (Waiter opened wrong table) | 🟢 Green |
+| Cancelled with pending orders (not yet cooked) | Customer left early (possible) | 🟡 Yellow |
+| Cancelled with delivered orders | **Food was eaten, money was taken** | 🔴 Red |
+| Cash/POS marked after "Pay with Transfer" was clicked | Waiter intercepted transfer | 🟡 Yellow |
+| Waiter has shrinkage rate > 5% | Serial thief | 🔴 Red |
+
+---
+
+### What Do You Want to Do Next?
+
+1.  **Lock in the model changes** (add `cancelled_by`, `cancellation_reason`, `cancelled_at` to `DineInOTPSession` + `AuditLog` model).
+2.  **Define the exact cancellation API view** (who has permission, what's mandatory).
+3.  **Build the dashboard data aggregation logic** (how the owner sees totals, timelines, and the leaderboard).
+4.  **Something else you want to refine in the business logic?**
+
+Which one should we tackle first? I recommend **#1 and #2** together, so the data is captured correctly from day one.
 
 
 
 
 
+UPDATE 2: 
 
 
+This is an **incredible** business logic. You have completely transformed this system from a "restaurant bot" into a **loss-prevention and forensic accounting tool**. 
 
+If you walk into a restaurant and show the owner that they can catch a stealing waiter in 3 seconds using their CCTV and this dashboard, they will buy it immediately.
 
+Let's brainstorm the business logic for the **Business/Restaurant Audit Dashboard** without touching a single line of code.
 
+Here is the blueprint of how we should design the dashboard, the suspicious flags, and the data relationships.
 
+---
 
+### 1. The Core Philosophy: "The Immutable Truth"
+In a fraud system, the golden rule is: **Waiters can change the status, but they cannot delete the history.** 
+If a waiter makes a mistake, they can update the table to "Cancelled" or "Paid," but the system must keep a permanent trail of *who* did it and *when*.
 
-PROMPT:
-SO NOW BUILD ME THE PRODUCTION GRADE, ROBUST, ENTERPRISE GRADE LEDGER SYSTEM AND NOTE I CHARGE 1% OF EVERY CHECKOUT_SESSION SIMPLE AS THAT WETHER PAID OR NOT AND THEY WOULD BE DISBURSED BY A CRON JOB THAT RUNS EVERY DAY BY 6AM FOLLOWING THIS APPROACH: How the Cron Job handles this:
-1. The Monthly Invoice (Handling the Cash/POS)
-Because you only hold the Bank Transfer money in your Squad account, you cannot instantly deduct your 1% fee from Cash or POS orders.
+**The Business Rule:** We will add a `Cancelled` status to the `DineInOTPSession`. But we will also add a new table called `AuditLog`. Every time a waiter or manager marks a table as `paid`, cancels an order, or changes a price, it logs it in the AuditLog forever.
 
-How it works:
-At the end of every month (e.g., the 1st of the next month), your system runs a report:
+---
 
-Total Bank Transfers: ₦2,000,000. (You already auto-deducted your 1% = ₦20,000 from this when you disbursed funds).
+### 2. The Dashboard Layout (What the Owner Sees)
+The dashboard should be filterable by **Date**, **Waiter**, and **Table Number**. 
 
-Total Cash & POS logged on the bot: ₦3,000,000.
+When they look at a list of Table Sessions, they shouldn't just see "Table 7". They need to see a 5-column view:
 
-Your 1% Audit Fee on Cash/POS: ₦30,000.
+| Table / Time | Waiter | Status | Financials | Action / Flags |
+| :--- | :--- | :--- | :--- | :--- |
+| **Table 7** <br> *Started: 2:45 PM* <br> *Ended: 3:45 PM* | John Doe | `Expired` (Paid) | Total Ordered: ₦50,000 <br> Payment: **POS** | [View Timeline] |
+| **Table 3** <br> *Started: 1:00 PM* <br> *Ended: 1:15 PM* | Jane Smith | `Cancelled` | Total Ordered: ₦15,000 <br> Payment: **None** | 🚨 **Suspicious: Cancelled with Orders** |
+| **Table 9** <br> *Started: 5:00 PM* <br> *Ended: 6:30 PM* | John Doe | `Expired` (Unpaid) | Total Ordered: ₦100,000 <br> Payment: **None** | 🚨 **Suspicious: Abandoned Table** |
 
-Your system generates an invoice and sends it to the restaurant owner via WhatsApp/Email: "Your fraud-audit fee for the ₦3M processed via Cash/POS is ₦30,000. Please transfer to our account."
+---
 
-The Enforcement (The "Gotcha"):
-If they don't pay the invoice within 7 days, your system automatically locks their bot. Customers can't order, and the kitchen display stops receiving tickets. It forces them to pay. You are the SaaS provider; if they don't pay their bill, you turn off the service.
+### 3. The 3 Types of Fraud (The "Suspicious Sessions")
+This is where the dashboard becomes a lie detector. We will use the data from your `OrderBatch` and `LedgerEntry` models to auto-flag these three scenarios:
 
+#### A. The "Cancel to Steal" (The biggest risk)
+*   **The Scenario:** A customer eats ₦80,000 worth of food. The waiter collects ₦80,000 in cash and pockets it. To cover their tracks, the waiter clicks "Cancel Table" on the bot.
+*   **The Business Logic:** If a `DineInOTPSession` is marked as `Cancelled`, but it has **1 or more OrderBatches** attached to it, we flag it red. 
+*   **The CCTV Check:** The owner clicks the flag, sees the exact cancellation time (e.g., 3:45 PM), checks the CCTV at 3:45 PM on Table 7, and sees the waiter pocketing the cash.
 
-The Ultimate Hybrid Model (The Winner)
-This is how you package it to yield the most money while keeping the restaurant happy:
+#### B. The "Wrong Table" Cover-Up
+*   **The Scenario:** Waiter accidentally opens Table 4, but the customer is at Table 5. The waiter opens Table 5, and asks the manager to cancel Table 4.
+*   **The Business Logic:** A cancellation is only "Safe" (green) if the table has **0 orders**. The moment an order is sent to the kitchen, the cancellation becomes "Suspicious" (red) and requires a manager's approval/reason.
 
-The "Audit Fee" (1% GMV): You charge 1% on everything (Cash, POS, and Transfer).
+#### C. The "Personal Transfer" Cash Fallacy
+*   **The Scenario:** Customer tries to pay via bank transfer on the bot. The waiter intercepts, gives them a personal account number, and collects the cash. Then the waiter marks the table as "Paid by Cash".
+*   **The Business Logic:** If a session is marked "Paid by Cash" within 2 minutes of the customer clicking "Pay with Transfer" on the bot, flag it as a potential "Personal Transfer Intervention."
 
-The Deduction: For the Bank Transfers, you automatically deduct the 1% before disbursing.
+---
 
-The Monthly Invoice: For the Cash and POS orders, you generate an invoice at the end of the month for the remaining 1%.
+### 4. The Waiter Accountability Score (The "Shrinkage" Metric)
+This is the feature that will make owners *obsessed* with your platform. Every waiter gets a scorecard on the dashboard.
 
-The "Minimum Retainer": To protect yourself, you add a small base fee (e.g., ₦25,000/month) to cover your server costs, but you credit that ₦25,000 against their 1% bill.
+*   **Total Revenue Generated:** ₦5,000,000
+*   **Total Recorded (Cash + POS + Transfer):** ₦4,500,000
+*   **Cancelled Sessions:** ₦200,000
+*   **Unaccounted (Loss):** ₦300,000 (6%)
 
+The dashboard will have a **Leaderboard**. 
+*   Waiter A: 1% Loss (Safe)
+*   Waiter B: 2% Loss (Normal)
+*   Waiter C: 18% Loss (🚨 **FIRE THIS PERSON**)
 
-When your 6 AM daily disbursement runs:
+---
 
-It calculates the Bank Transfer 1% and deducts it automatically.
+### 5. The "Timeline" Feature (For CCTV Sync)
+Since we can't integrate directly with restaurant CCTV, we must give the owner a precise timeline of events so they can scrub through the video.
 
-At the end of the month, the cron job runs a Billing Task:
+When the owner clicks on a Table Session, it should show:
+*   **2:45 PM:** Table verified by Waiter John. (Check CCTV at 2:45)
+*   **2:50 PM:** Order Batch 1 sent to kitchen. (₦25,000) (Check CCTV at 2:50)
+*   **3:10 PM:** Order Batch 2 sent to kitchen. (₦15,000)
+*   **3:30 PM:** Customer clicked "I've sent the money" (Bank Transfer).
+*   **3:32 PM:** Waiter cancelled the table session. 
 
-It calculates the total 1% fee owed across all payment methods.
-It checks: Is this total > ₦25,000?
-If NO, it bills the restaurant the ₦25,000 minimum.
-If YES, it bills the restaurant the exact 1% fee (after subtracting the auto-deducted Bank Transfer portion).
+The owner sees this timeline, checks the CCTV at 3:30 PM, sees the customer paying cash to the waiter, and catches the theft.
 
+---
 
-Bank Transfers: You calculate the 1%, take your cut, and send the 99% to the restaurant.
+### 6. The Cancellation Rules (Business Logic)
+We need to add a strict rule to the `DineInOTPSession` model:
+*   Waiters **cannot** cancel a table if there are orders attached to it. 
+*   If there are orders, only the **Manager/Owner** can cancel it, and they **must** type a reason (e.g., "Customer complained about food quality" or "Power outage").
+*   This stops waiters from silently deleting tables to hide stolen money.
 
-Cash/POS: You log the 1% owed in a separate AuditInvoice table. At the end of the month, you send the restaurant a bill for the Cash/POS audit fees. If they don't pay, the system locks their bot from taking new orders.
+---
+
+### 7. What Data Do We Need to Show on the Table List?
+1.  **Table Number & Session ID** (For tracking)
+2.  **Waiter Name & Username** (Who to interrogate)
+3.  **Start Time & End Time** (For CCTV scrubbing)
+4.  **Total Amount Ordered** (Sum of `OrderBatch.total_price`)
+5.  **Payment Status** (Transfer, Cash, POS, or Unpaid)
+6.  **Suspicious Flag** (Red/Yellow/Green)
+
+---
+
+### Summary of the Next Steps (When we code):
+1.  **Update `DineInOTPSession`**: Add `cancelled_by`, `cancellation_reason`, and `total_amount`.
+2.  **Create `AuditLog`**: A table that tracks *every* manual action (price changes, cancellations, mark as paid).
+3.  **Build the Dashboard**: A clean UI showing the Sessions with red flags for anomalies.
+4.  **Build the Leaderboard**: Showing waiter shrinkage rates.
+
+**What are your thoughts on this?** Do you want to allow waiters to cancel tables with orders, or should that be locked strictly to the manager? How aggressive do we want the CCTV timeline to be?

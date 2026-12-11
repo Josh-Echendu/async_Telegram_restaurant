@@ -873,13 +873,15 @@ class SavePosCashAPIView(APIView):
             elif payment_method == 'pos':
                 session.transaction_type = 'pos'
 
+            now = timezone.now()
+
             # ✅ Mark as paid
             session.payment_status = 'paid'
             session.amount_received = session.expected_amount
             session.payment_in_progress = False  # ✅ FIXED: Should be False
             session.is_active = False
             session.waiter_for_payment = waiter_id
-            session.paid_at = timezone.now()
+            session.paid_at = now
 
             session.save(update_fields=[
                 'payment_status', 
@@ -896,7 +898,8 @@ class SavePosCashAPIView(APIView):
             # ✅ Update related dine_session separately
             if session.dine_session:
                 session.dine_session.status = 'expired'
-                session.dine_session.save(update_fields=['status'])
+                session.dine_session.closed_at = now
+                session.dine_session.save(update_fields=['status', 'closed_at'])
 
             payment_method = session.transaction_type
 

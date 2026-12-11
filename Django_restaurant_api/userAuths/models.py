@@ -72,10 +72,13 @@ class AdminUser(AbstractBaseUser, PermissionsMixin):
     USERNAME_FIELD = 'email'
 
     def get_full_name(self):
+
         # If it's a Telegram manager, use their Telegram name
         if self.telegram_id and self.first_name:
-            return f"{self.first_name} {self.last_name or ''}".strip()
-        return self.email
+            return f"Manager {self.first_name} {self.last_name or ''}".strip()
+
+        # owner Email address
+        return f"Owner {self.email}"
     
     def __str__(self):
         if self.telegram_id:

@@ -1,4 +1,5 @@
 from calendar import weekday
+from decimal import Decimal
 from .throttles import TelegramWhatsappScopedThrottle
 from .models import DineInSessionParticipant, Restaurant, DineInOTPSession, RestaurantDeliveryOpeningHours, RestaurantMembership
 from rest_framework.decorators import api_view
@@ -792,17 +793,3 @@ class CheckJoinStatusByUserAPIView(APIView):
         })
 
 check_join_status_api_view = CheckJoinStatusByUserAPIView.as_view()
-
-
-# Yes — that's exactly right, and it's genuinely simple stated that way. L
-# et me just confirm each piece matches what we built, so you can hold this as the final picture without second-guessing it:
-
-# **Friend clicks link** → request goes to host in the background, friend can freely browse the bot menu (Order Food, Dining, etc.) — nothing blocks him here.
-
-# **Friend clicks mini-app button** → this is the one checkp oint. If the host hasn't accepted yet, a modal shows: "Not accepted yet — ask your host to approve you," nothing else, no ordering screen behind it.
-
-# **Host accepts** → your WebSocket pushes the update straight to the friend's open mini-app screen, modal disappears, menu unlocks — no polling delay, no refresh needed, since he's already connected.
-
-# **Host mistakenly declines** → friend sees a "Request again" button right there in the same modal, taps it, new request goes to host, same as the first time.
-
-# That's the whole thing. Nothing missing, nothing overbuilt. This is a clean, shippable version of the feature — you can stop redesigning it now and just build exactly this.
